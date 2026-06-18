@@ -1,9 +1,11 @@
-import { ArrowLeft, Eye, Gamepad2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { LinkButton } from "@/components/Button";
+import { GameFrame } from "@/components/GameFrame";
 import { PageContainer } from "@/components/PageContainer";
+import { PreviewActions } from "@/components/PreviewActions";
 import { StatusBadge } from "@/components/StatusBadge";
-import { canManageGame, getCurrentUser } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 type PreviewPageProps = {
@@ -31,6 +33,8 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
       genre: true,
       style: true,
       status: true,
+      bundleUrl: true,
+      manifestUrl: true,
       playCount: true,
       creator: {
         select: {
@@ -44,12 +48,12 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
     notFound();
   }
 
-  if (!canManageGame(user, game.creatorId)) {
+  if (game.creatorId !== user.id) {
     return (
       <PageContainer className="max-w-3xl">
         <div className="rounded-lg border border-slate-200 bg-white p-8 shadow-sm">
           <h1 className="text-2xl font-bold text-slate-950">You do not have access to preview this game.</h1>
-          <p className="mt-2 text-sm text-slate-600">Only the creator or an admin can preview draft games.</p>
+          <p className="mt-2 text-sm text-slate-600">Only the creator can preview this game.</p>
           <LinkButton href="/" variant="secondary" className="mt-6">
             <ArrowLeft size={16} />
             Back home
@@ -76,6 +80,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
             <p className="text-sm text-slate-600">By {game.creator.nickname}</p>
             <p className="leading-7 text-slate-700">{game.description}</p>
           </div>
+          <PreviewActions gameId={game.id} status={game.status} />
 
           <div className="grid gap-3 text-sm sm:grid-cols-2">
             <div className="rounded-md bg-slate-50 p-3">
@@ -104,18 +109,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
           ) : null}
         </div>
 
-        <div className="flex min-h-96 items-center justify-center rounded-lg border border-slate-200 bg-slate-950 p-6 text-center shadow-sm">
-          <div>
-            <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-md bg-cyan-500 text-white">
-              <Eye size={26} />
-            </div>
-            <p className="text-lg font-semibold text-white">Preview runtime will be implemented in the next milestone.</p>
-            <div className="mt-3 inline-flex items-center gap-2 text-sm text-slate-300">
-              <Gamepad2 size={16} />
-              Draft and published games use the same placeholder for now.
-            </div>
-          </div>
-        </div>
+        <GameFrame src={game.bundleUrl} title={`${game.title} preview`} />
       </section>
     </PageContainer>
   );

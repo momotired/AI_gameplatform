@@ -1,0 +1,76 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+
+type RouteContext = {
+  params: Promise<{ taskId: string }>;
+};
+
+export async function GET(_request: Request, context: RouteContext) {
+  const { taskId } = await context.params;
+  const user = await getCurrentUser();
+
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  const task = await prisma.generationTask.findUnique({
+    where: { id: taskId },
+    select: {
+      id: true,
+      userId: true,
+      gameId: true,
+      prompt: true,
+      status: true,
+      progress: true,
+      logs: true,
+      errorMessage: true,
+      retryCount: true,
+      bundleUrl: true,
+      manifestUrl: true,
+      startedAt: true,
+      finishedAt: true,
+      createdAt: true,
+      game: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!task) {
+    return NextResponse.json({ error: "Task not found." }, { status: 404 });
+  }
+
+  if (task.userId !== user.id && user.role !== "ADMIN") {
+    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
+
+  return NextResponse.json({
+    task: {
+      ...task,
+      logs: parseLogs(task.logs),
+      request: parsePrompt(task.prompt),
+    },
+  });
+}
+
+function parseLogs(value: string) {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parsePrompt(value: string) {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return { prompt: value };
+  }
+}

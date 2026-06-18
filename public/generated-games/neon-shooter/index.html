@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Neon Shooter</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./main.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="hud">
+        <h1>Neon Shooter</h1>
+        <div class="stats">
+          <span>Score <strong id="score">0</strong></span>
+        </div>
+      </div>
+      <div class="stage">
+        <canvas id="game" width="800" height="450" aria-label="Neon Shooter game canvas"></canvas>
+        <div id="overlay" class="overlay hidden">
+          <h2>Game Over</h2>
+          <button id="restart" type="button">Restart</button>
+        </div>
+      </div>
+      <p class="help">Move with left/right arrows. Press space to shoot.</p>
+    </main>
+  </body>
+</html>

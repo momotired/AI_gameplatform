@@ -26,6 +26,10 @@ export class LocalStorageService implements StorageService {
   }
 
   private normalizeKey(key: string) {
-    return key.replace(/^\/+/, "").replace(/\.\./g, "");
+    return key
+      .replace(/^\/+/, "")
+      .split("/")
+      .filter((part) => part && part !== "." && part !== "..")
+      .join("/");
   }
 }

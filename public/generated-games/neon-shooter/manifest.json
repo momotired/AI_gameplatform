@@ -1,0 +1,7 @@
+{
+  "title": "Neon Shooter",
+  "genre": "shooter",
+  "style": "neon",
+  "entry": "index.html",
+  "description": "Move, shoot, and survive waves of neon enemies."
+}

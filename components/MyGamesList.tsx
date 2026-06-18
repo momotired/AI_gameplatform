@@ -87,9 +87,15 @@ export function MyGamesList({ initialGames }: MyGamesListProps) {
                 </div>
 
                 <div className="flex flex-wrap gap-2 lg:justify-end">
-                  <LinkButton href={`/preview/${game.id}`} variant="secondary">
-                    Preview
-                  </LinkButton>
+                  {game.bundleUrl ? (
+                    <LinkButton href={`/preview/${game.id}`} variant="secondary">
+                      Preview
+                    </LinkButton>
+                  ) : (
+                    <Button variant="secondary" disabled>
+                      Preview
+                    </Button>
+                  )}
                   {published ? (
                     <Button
                       variant="secondary"

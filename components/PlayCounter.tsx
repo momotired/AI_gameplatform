@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type PlayCounterProps = {
   gameId: string;
@@ -10,12 +10,14 @@ type PlayCounterProps = {
 
 export function PlayCounter({ gameId, initialPlayCount, published }: PlayCounterProps) {
   const [playCount, setPlayCount] = useState(initialPlayCount);
+  const hasIncrementedRef = useRef(false);
 
   useEffect(() => {
-    if (!published) {
+    if (!published || hasIncrementedRef.current) {
       return;
     }
 
+    hasIncrementedRef.current = true;
     let cancelled = false;
 
     async function incrementPlayCount() {

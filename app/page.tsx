@@ -17,6 +17,8 @@ export default async function HomePage() {
       genre: true,
       style: true,
       status: true,
+      bundleUrl: true,
+      manifestUrl: true,
       playCount: true,
       creator: {
         select: {

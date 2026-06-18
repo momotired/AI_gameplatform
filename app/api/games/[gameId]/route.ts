@@ -22,6 +22,8 @@ export async function GET(_request: Request, context: RouteContext) {
       style: true,
       status: true,
       coverUrl: true,
+      bundleUrl: true,
+      manifestUrl: true,
       playCount: true,
       publishedAt: true,
       createdAt: true,

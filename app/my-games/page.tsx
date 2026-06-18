@@ -23,6 +23,8 @@ export default async function MyGamesPage() {
       genre: true,
       style: true,
       status: true,
+      bundleUrl: true,
+      manifestUrl: true,
       playCount: true,
       createdAt: true,
     },

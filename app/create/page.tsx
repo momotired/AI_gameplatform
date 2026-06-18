@@ -14,7 +14,7 @@ export default async function CreatePage() {
     <PageContainer className="max-w-3xl">
       <div className="mb-6">
         <h1 className="text-3xl font-black text-slate-950">Create a new AI game</h1>
-        <p className="mt-2 text-sm text-slate-600">Draft a game idea now. Generation arrives in the next milestone.</p>
+        <p className="mt-2 text-sm text-slate-600">Describe a static web mini game and generate a draft bundle.</p>
       </div>
       <CreateGameForm />
     </PageContainer>

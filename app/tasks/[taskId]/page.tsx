@@ -1,0 +1,92 @@
+import { notFound, redirect } from "next/navigation";
+import { PageContainer } from "@/components/PageContainer";
+import { TaskStatusPanel } from "@/components/TaskStatusPanel";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+
+type TaskPageProps = {
+  params: Promise<{ taskId: string }>;
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function TaskPage({ params }: TaskPageProps) {
+  const { taskId } = await params;
+  const user = await getCurrentUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const task = await prisma.generationTask.findUnique({
+    where: { id: taskId },
+    select: {
+      id: true,
+      userId: true,
+      gameId: true,
+      prompt: true,
+      status: true,
+      progress: true,
+      logs: true,
+      errorMessage: true,
+      bundleUrl: true,
+      manifestUrl: true,
+      game: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!task) {
+    notFound();
+  }
+
+  if (task.userId !== user.id && user.role !== "ADMIN") {
+    return (
+      <PageContainer className="max-w-3xl">
+        <div className="rounded-lg border border-slate-200 bg-white p-8 shadow-sm">
+          <h1 className="text-2xl font-bold text-slate-950">You do not have access to this task.</h1>
+          <p className="mt-2 text-sm text-slate-600">Only the task owner can view generation logs.</p>
+        </div>
+      </PageContainer>
+    );
+  }
+
+  return (
+    <PageContainer>
+      <TaskStatusPanel
+        initialTask={{
+          ...task,
+          logs: parseLogs(task.logs),
+          request: parsePrompt(task.prompt),
+        }}
+      />
+    </PageContainer>
+  );
+}
+
+function parseLogs(value: string) {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parsePrompt(value: string) {
+  try {
+    return JSON.parse(value) as {
+      title?: string;
+      prompt?: string;
+      genre?: string;
+      style?: string;
+    };
+  } catch {
+    return { prompt: value };
+  }
+}

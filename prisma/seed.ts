@@ -36,9 +36,36 @@ async function main() {
     },
   });
 
-  await prisma.game.deleteMany({
+  const existingDemoGames = await prisma.game.findMany({
     where: { creatorId: demoUser.id },
+    select: { id: true },
   });
+  const existingDemoGameIds = existingDemoGames.map((game) => game.id);
+
+  if (existingDemoGameIds.length > 0) {
+    await prisma.game.updateMany({
+      where: { id: { in: existingDemoGameIds } },
+      data: { currentVersionId: null },
+    });
+    await prisma.gameLike.deleteMany({
+      where: { gameId: { in: existingDemoGameIds } },
+    });
+    await prisma.gameFavorite.deleteMany({
+      where: { gameId: { in: existingDemoGameIds } },
+    });
+    await prisma.asset.deleteMany({
+      where: { gameId: { in: existingDemoGameIds } },
+    });
+    await prisma.generationTask.deleteMany({
+      where: { gameId: { in: existingDemoGameIds } },
+    });
+    await prisma.gameVersion.deleteMany({
+      where: { gameId: { in: existingDemoGameIds } },
+    });
+    await prisma.game.deleteMany({
+      where: { id: { in: existingDemoGameIds } },
+    });
+  }
 
   const games = [
     {
@@ -53,8 +80,8 @@ async function main() {
         status: "published",
         sourceType: "seed",
         tags: JSON.stringify(["arcade", "space"]),
-        bundleUrl: "/storage/games/space-dodge/index.html",
-        manifestUrl: "/storage/games/space-dodge/manifest.json",
+        bundleUrl: "/generated-games/space-dodge/index.html",
+        manifestUrl: "/generated-games/space-dodge/manifest.json",
         publishedAt: new Date(),
       },
     },
@@ -70,8 +97,8 @@ async function main() {
         status: "published",
         sourceType: "seed",
         tags: JSON.stringify(["arcade", "casual"]),
-        bundleUrl: "/storage/games/coin-collector/index.html",
-        manifestUrl: "/storage/games/coin-collector/manifest.json",
+        bundleUrl: "/generated-games/coin-collector/index.html",
+        manifestUrl: "/generated-games/coin-collector/manifest.json",
         publishedAt: new Date(),
       },
     },
@@ -87,8 +114,8 @@ async function main() {
         status: "draft",
         sourceType: "seed",
         tags: JSON.stringify(["action", "neon"]),
-        bundleUrl: "/storage/games/neon-shooter/index.html",
-        manifestUrl: "/storage/games/neon-shooter/manifest.json",
+        bundleUrl: "/generated-games/neon-shooter/index.html",
+        manifestUrl: "/generated-games/neon-shooter/manifest.json",
       },
     },
   ];

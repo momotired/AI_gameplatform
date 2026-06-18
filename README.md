@@ -2,17 +2,20 @@
 
 GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考 Astrocade 一类的 AI 游戏创作与游玩流程。
 
-当前版本只完成平台前后端基础框架。AI 生成游戏、异步任务、游戏包生成、iframe 游戏运行会在后续里程碑实现。
+当前版本完成平台前后端基础框架，并在 Milestone 2 增加静态游戏包托管与 sandbox iframe 运行能力。AI 生成游戏、异步任务和游戏代码生成会在后续里程碑实现。
 
 ## 当前里程碑范围
 
 - 用户注册、登录、退出和登录状态保持
 - 首页展示已发布游戏
 - 游戏详情 / Play 占位页
+- Play 页面通过 iframe 加载静态小游戏
+- Preview 页面通过 iframe 预览 draft / published 游戏
 - Create 页面占位
 - My Games 页面
 - 游戏发布 / 取消发布
 - 已发布游戏的 `playCount` 统计
+- `/public/generated-games/` 下的 demo 游戏包
 - Prisma 数据模型和 SQLite 数据库
 - Demo seed 数据
 - 基础 Tailwind UI 组件
@@ -27,7 +30,7 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 - WebSocket 或 SSE
 - 评论、完整点赞/收藏交互、排行榜、支付
 - 复杂游戏编辑器
-- 真实 iframe 或 canvas 游戏运行
+- postMessage 分数上报
 
 ## 技术栈
 
@@ -38,6 +41,7 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 - SQLite
 - bcryptjs
 - httpOnly cookie session
+- 原生 HTML / CSS / JavaScript / Canvas 静态游戏
 
 ## 本地启动
 
@@ -70,6 +74,7 @@ DATABASE_URL="file:./dev.db"
 SESSION_SECRET="development-session-secret-change-me"
 OPENAI_BASE_URL="https://api.openai.com/v1"
 OPENAI_API_KEY=""
+OPENAI_MODEL="gpt-4.1-mini"
 ```
 
 说明：
@@ -78,8 +83,9 @@ OPENAI_API_KEY=""
 - `SESSION_SECRET`：session cookie 签名密钥，生产环境必须替换为强随机值。
 - `OPENAI_BASE_URL`：预留给后续 AI 调用，使用 OpenAI 兼容格式。
 - `OPENAI_API_KEY`：预留给后续 AI 调用，填写 OpenAI 或兼容服务的 API Key。
+- `OPENAI_MODEL`：OpenAI-compatible chat completions 模型名。
 
-当前里程碑不会调用 AI API，只预留 `base_url + api_key` 配置格式。
+如果未配置 `OPENAI_API_KEY`，本地会使用受控模板生成器兜底，方便离线开发和验收。
 
 ## 数据库初始化
 
@@ -140,17 +146,22 @@ Seed 游戏：
 - `Coin Collector`，published
 - `Neon Shooter`，draft
 
-首页默认只显示两个 published 游戏。登录 demo 账号后，可以在 My Games 中看到三个游戏。
+首页默认只显示两个 published 游戏。登录 demo 账号后，可以在 My Games 中看到三个游戏。三个 seed 游戏都绑定了静态 bundle：
+
+- `/generated-games/space-dodge/index.html`
+- `/generated-games/coin-collector/index.html`
+- `/generated-games/neon-shooter/index.html`
 
 ## 页面说明
 
 - `/`：首页，展示平台 Hero 和所有 published 游戏。
 - `/register`：注册新用户，注册成功后自动登录。
 - `/login`：登录已有用户。
-- `/create`：受保护页面，未登录会跳转 `/login`，当前只展示生成占位表单。
+- `/create`：受保护页面，未登录会跳转 `/login`，提交后创建生成任务。
+- `/tasks/[taskId]`：受保护页面，展示生成状态、进度、日志、失败原因、Retry 和成功后的 Preview 入口。
 - `/my-games`：受保护页面，展示当前用户创建的游戏，支持发布和取消发布。
-- `/preview/[gameId]`：受保护页面，只有作者或 ADMIN 可以访问，当前只展示预览占位。
-- `/play/[gameId]`：游戏详情 / 游玩占位页。
+- `/preview/[gameId]`：受保护页面，只有作者可以访问，使用 sandbox iframe 加载游戏 bundle。
+- `/play/[gameId]`：游戏详情 / 游玩页，published 游戏公开访问，使用 sandbox iframe 加载游戏 bundle。
 
 ## API 说明
 
@@ -173,6 +184,129 @@ Seed 游戏：
 - `POST /api/games/[gameId]/favorite`，预留 stub
 - `DELETE /api/games/[gameId]/favorite`，预留 stub
 - `GET /api/my/games`
+
+任务：
+
+- `POST /api/tasks`
+- `GET /api/tasks/[taskId]`
+- `POST /api/tasks/[taskId]/retry`
+
+## Agent 生成流程
+
+当前版本实现了一个受控 Code Agent 静态游戏生成流程：
+
+```text
+Create 输入创意
+→ 创建 GenerationTask
+→ 生成结构化静态游戏文件
+→ 写入临时目录
+→ 安全检查 / manifest 检查 / node --check
+→ 失败则最多自动修复 2 次
+→ 通过后写入 StorageService
+→ 创建 draft Game
+→ 创建初始 GameVersion
+→ Preview
+→ Publish
+→ Home / Play
+```
+
+生成器优先使用 OpenAI-compatible API：
+
+```text
+OPENAI_BASE_URL
+OPENAI_API_KEY
+OPENAI_MODEL
+```
+
+业务逻辑不绑定具体模型厂商。没有配置 API key 时，会使用内置 `TemplateGameGenerator` 风格的受控模板兜底，仍然走同一套检查、存储和落库流程。
+
+Agent 只允许生成静态 bundle 文件：
+
+```text
+index.html
+main.js
+style.css
+manifest.json
+assets/*
+```
+
+Agent 不会修改平台页面、后端 API、数据库 schema、配置文件、`.env`、`package.json` 或项目根目录业务代码。
+
+## 自我修正与安全检查
+
+生成文件发布前必须通过检查：
+
+- `index.html`、`main.js`、`style.css`、`manifest.json` 必须存在。
+- `manifest.json` 必须可解析，且 `entry` 为 `index.html`。
+- `index.html` 必须引用 `./style.css` 和 `./main.js`。
+- `main.js` 必须通过 `node --check`。
+- 文件路径必须位于允许列表内，防止 `../` 路径穿越。
+
+安全检查会拒绝以下能力：
+
+- `fetch`
+- `XMLHttpRequest`
+- `WebSocket`
+- `localStorage`
+- `sessionStorage`
+- `document.cookie`
+- `eval`
+- `new Function`
+- 外部 script
+- `iframe`
+- `window.top`
+- `parent`
+
+如果检查失败，错误会写入任务日志并反馈给生成器，最多自动修复 2 次。超过次数后任务标记为 `failed`，错误写入 `GenerationTask.errorMessage`，用户可在任务页点击 Retry。
+
+## 本地 Storage
+
+生成成功后，文件通过 `StorageService` 写入本地：
+
+```text
+public/storage/games/generated/
+```
+
+当前用 `LocalStorageService` 模拟对象存储。后续可以替换为 S3、R2、OSS，业务层不需要直接硬编码存储路径。
+
+## 当前限制
+
+- 只生成静态 HTML / CSS / JavaScript / Canvas 游戏。
+- 不引入 npm 包，不依赖外部 CDN。
+- 不生成图片或音频素材。
+- 不做 Docker / E2B 沙箱隔离。
+- 不做复杂多 Agent 协作。
+- 不做排行榜、评论、点赞、收藏完整交互。
+
+后续可以把临时目录执行与检查迁移到 Docker / E2B 沙箱，以获得更强的运行隔离。
+
+## Milestone 2：静态游戏运行
+
+Milestone 2 增加了静态 Web 小游戏运行框架：
+
+- 游戏 bundle 放在 `public/generated-games/`。
+- 每个游戏目录包含 `index.html`、`main.js`、`style.css`、`manifest.json`。
+- `Game.bundleUrl` 指向游戏入口，例如 `/generated-games/space-dodge/index.html`。
+- `Game.manifestUrl` 指向 manifest，例如 `/generated-games/space-dodge/manifest.json`。
+- Play 和 Preview 页面都通过统一的 `GameFrame` 组件渲染游戏。
+
+当前内置三个可运行 demo：
+
+- Space Dodge：方向键移动，躲避陨石，碰撞后 Game Over，可 Restart。
+- Coin Collector：方向键移动，60 秒内收集金币，可 Restart。
+- Neon Shooter：左右移动，空格发射子弹，击中敌人得分，可 Restart。
+
+## iframe 安全说明
+
+所有游戏都通过 iframe 加载，并且 iframe 固定使用：
+
+```html
+sandbox="allow-scripts"
+```
+
+不会添加 `allow-same-origin`、`allow-forms`、`allow-popups` 或 `allow-top-navigation`。
+
+游戏运行在 sandbox iframe 中，与主站登录态隔离。当前版本只允许加载静态游戏文件，不执行服务端代码，也不会把用户 token、cookie 或 session 信息传入 iframe。
 
 ## 扩展预留设计
 

@@ -1,6 +1,7 @@
 import { ArrowLeft, Gamepad2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { LinkButton } from "@/components/Button";
+import { GameFrame } from "@/components/GameFrame";
 import { PageContainer } from "@/components/PageContainer";
 import { PlayCounter } from "@/components/PlayCounter";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -27,6 +28,8 @@ export default async function PlayPage({ params }: PlayPageProps) {
       genre: true,
       style: true,
       status: true,
+      bundleUrl: true,
+      manifestUrl: true,
       playCount: true,
       creator: {
         select: {
@@ -94,14 +97,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
           </div>
         </div>
 
-        <div className="flex min-h-96 items-center justify-center rounded-lg border border-slate-200 bg-slate-950 p-6 text-center shadow-sm">
-          <div>
-            <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-md bg-cyan-500 text-white">
-              <Gamepad2 size={26} />
-            </div>
-            <p className="text-lg font-semibold text-white">Game runtime will be implemented in the next milestone.</p>
-          </div>
-        </div>
+        <GameFrame src={game.bundleUrl} title={game.title} />
       </section>
     </PageContainer>
   );
