@@ -7,6 +7,7 @@ import { PlayCounter } from "@/components/PlayCounter";
 import { StatusBadge } from "@/components/StatusBadge";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getBundleAspectRatio } from "@/lib/game-runtime";
 
 type PlayPageProps = {
   params: Promise<{ gameId: string }>;
@@ -68,6 +69,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
   }
 
   const published = game.status === "published";
+  const aspectRatio = await getBundleAspectRatio(game.bundleUrl);
 
   return (
     <PageContainer className="space-y-6">
@@ -76,7 +78,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
         Back home
       </LinkButton>
 
-      <section className="grid gap-6 lg:grid-cols-[0.9fr_1.4fr]">
+      <section className="grid gap-6 xl:grid-cols-[0.72fr_1.55fr]">
         <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
@@ -123,7 +125,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
           </div>
         </div>
 
-        <GameFrame src={game.bundleUrl} title={game.title} />
+        <GameFrame src={game.bundleUrl} title={game.title} aspectRatio={aspectRatio} />
       </section>
     </PageContainer>
   );

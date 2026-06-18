@@ -49,3 +49,59 @@ export async function GET(_request: Request, context: RouteContext) {
 
   return NextResponse.json({ game });
 }
+
+export async function DELETE(_request: Request, context: RouteContext) {
+  const { gameId } = await context.params;
+  const user = await getCurrentUser();
+
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  const game = await prisma.game.findUnique({
+    where: { id: gameId },
+    select: { id: true, creatorId: true, title: true },
+  });
+
+  if (!game) {
+    return NextResponse.json({ error: "Game not found." }, { status: 404 });
+  }
+
+  if (!canManageGame(user, game.creatorId)) {
+    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.generationTask.updateMany({
+      where: { gameId },
+      data: {
+        gameId: null,
+        versionId: null,
+      },
+    });
+    await tx.asset.updateMany({
+      where: { gameId },
+      data: { gameId: null },
+    });
+    await tx.gameLike.deleteMany({ where: { gameId } });
+    await tx.gameFavorite.deleteMany({ where: { gameId } });
+    await tx.game.updateMany({
+      where: { parentGameId: gameId },
+      data: { parentGameId: null },
+    });
+    await tx.game.update({
+      where: { id: gameId },
+      data: { currentVersionId: null },
+    });
+    await tx.gameVersion.deleteMany({ where: { gameId } });
+    await tx.game.delete({ where: { id: gameId } });
+  });
+
+  return NextResponse.json({
+    success: true,
+    game: {
+      id: game.id,
+      title: game.title,
+    },
+  });
+}

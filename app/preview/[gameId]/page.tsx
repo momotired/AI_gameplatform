@@ -8,6 +8,7 @@ import { PreviewActions } from "@/components/PreviewActions";
 import { StatusBadge } from "@/components/StatusBadge";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getBundleAspectRatio } from "@/lib/game-runtime";
 
 type PreviewPageProps = {
   params: Promise<{ gameId: string }>;
@@ -65,6 +66,8 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
     );
   }
 
+  const aspectRatio = await getBundleAspectRatio(game.bundleUrl);
+
   return (
     <PageContainer className="space-y-6">
       <LinkButton href="/my-games" variant="ghost" className="px-0 hover:bg-transparent">
@@ -72,7 +75,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
         Back to My Games
       </LinkButton>
 
-      <section className="grid gap-6 lg:grid-cols-[0.9fr_1.4fr]">
+      <section className="grid gap-6 xl:grid-cols-[0.72fr_1.55fr]">
         <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
@@ -127,7 +130,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
           <ModifyGameForm gameId={game.id} />
         </div>
 
-        <GameFrame src={game.bundleUrl} title={`${game.title} preview`} />
+        <GameFrame src={game.bundleUrl} title={`${game.title} preview`} aspectRatio={aspectRatio} />
       </section>
     </PageContainer>
   );

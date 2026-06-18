@@ -14,7 +14,7 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 - Create 页面支持文字创意和素材上传
 - GenerationTask 展示进度、日志、检查结果、产物地址和数据库记录
 - My Games 页面
-- 游戏发布 / 取消发布
+- 游戏发布 / 取消发布 / 删除自己创建的游戏
 - 已发布游戏的 `playCount` 统计
 - `/public/generated-games/` 下的 demo 游戏包
 - Prisma 数据模型和 SQLite 数据库
@@ -163,7 +163,7 @@ Seed 游戏：
 - `/login`：登录已有用户。
 - `/create`：受保护页面，未登录会跳转 `/login`，提交后创建生成任务。
 - `/tasks/[taskId]`：受保护页面，展示生成状态、进度、日志、失败原因、Retry 和成功后的 Preview 入口。
-- `/my-games`：受保护页面，展示当前用户创建的游戏，支持发布和取消发布。
+- `/my-games`：受保护页面，展示当前用户创建的游戏，支持发布、取消发布和删除自己的游戏。
 - `/preview/[gameId]`：受保护页面，只有作者可以访问，使用 sandbox iframe 加载游戏 bundle。
 - `/play/[gameId]`：游戏运行页，published 游戏公开访问，使用数据库中的 `bundleUrl` 通过 sandbox iframe 加载游戏，并展示 Runtime Source 面板。
 
@@ -182,6 +182,7 @@ Seed 游戏：
 - `GET /api/games/[gameId]`
 - `POST /api/games/[gameId]/publish`
 - `POST /api/games/[gameId]/unpublish`
+- `DELETE /api/games/[gameId]`
 - `POST /api/games/[gameId]/play`
 - `POST /api/games/[gameId]/like`，预留 stub
 - `DELETE /api/games/[gameId]/like`，预留 stub

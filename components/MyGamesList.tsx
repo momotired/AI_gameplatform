@@ -1,6 +1,6 @@
 "use client";
 
-import { Gamepad2, Play, Send, Undo2 } from "lucide-react";
+import { Gamepad2, Play, Send, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -44,6 +44,33 @@ export function MyGamesList({ initialGames }: MyGamesListProps) {
             : game,
         ),
       );
+      router.refresh();
+    } finally {
+      setBusyGameId(null);
+    }
+  }
+
+  async function deleteGame(gameId: string, title: string) {
+    const confirmed = window.confirm(`Delete "${title}"? This removes it from My Games and the public home page.`);
+    if (!confirmed) {
+      return;
+    }
+
+    setBusyGameId(gameId);
+    setError("");
+
+    try {
+      const response = await fetch(`/api/games/${gameId}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json()) as { success?: boolean; error?: string };
+
+      if (!response.ok || !data.success) {
+        setError(data.error ?? "Failed to delete game.");
+        return;
+      }
+
+      setGames((currentGames) => currentGames.filter((game) => game.id !== gameId));
       router.refresh();
     } finally {
       setBusyGameId(null);
@@ -122,6 +149,14 @@ export function MyGamesList({ initialGames }: MyGamesListProps) {
                       Play
                     </Button>
                   )}
+                  <Button
+                    variant="danger"
+                    onClick={() => deleteGame(game.id, game.title)}
+                    disabled={busyGameId === game.id}
+                  >
+                    <Trash2 size={16} />
+                    Delete
+                  </Button>
                 </div>
               </div>
             </article>
