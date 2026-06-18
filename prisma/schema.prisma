@@ -7,14 +7,35 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
   nickname     String
+  role         UserRole @default(USER)
   games        Game[]
+  oauthAccounts OAuthAccount[]
+  generationTasks GenerationTask[]
+  likes        GameLike[]
+  favorites    GameFavorite[]
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
 }
 
 model Game {
@@ -30,9 +51,95 @@ model Game {
 
   status      String    @default("draft")
   coverUrl    String?
+  bundleUrl     String?
+  manifestUrl   String?
+  sourceType    String    @default("seed")
+  tags          String    @default("[]")
+  parentGameId  String?
+  parentGame    Game?     @relation("GameRemix", fields: [parentGameId], references: [id])
+  remixes       Game[]    @relation("GameRemix")
+  currentVersionId String?
+  currentVersion   GameVersion? @relation("CurrentGameVersion", fields: [currentVersionId], references: [id])
   playCount   Int       @default(0)
   publishedAt DateTime?
+  generationTasks GenerationTask[]
+  versions    GameVersion[] @relation("GameVersions")
+  assets      Asset[]
+  likes       GameLike[]
+  favorites   GameFavorite[]
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+}
+
+model GenerationTask {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  gameId       String?
+  game         Game?     @relation(fields: [gameId], references: [id])
+  prompt       String
+  status       String    @default("pending")
+  progress     Int       @default(0)
+  logs         String    @default("[]")
+  errorMessage String?
+  retryCount   Int       @default(0)
+  bundleUrl    String?
+  manifestUrl  String?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model GameVersion {
+  id          String   @id @default(cuid())
+  gameId      String
+  game        Game     @relation("GameVersions", fields: [gameId], references: [id])
+  version     Int
+  title       String
+  prompt      String?
+  bundleUrl   String?
+  manifestUrl String?
+  sourceType  String   @default("seed")
+  notes       String?
+  currentForGames Game[] @relation("CurrentGameVersion")
+  createdAt   DateTime @default(now())
+
+  @@unique([gameId, version])
+}
+
+model Asset {
+  id        String   @id @default(cuid())
+  gameId    String?
+  game      Game?    @relation(fields: [gameId], references: [id])
+  type      String
+  url       String
+  filename  String?
+  mimeType  String?
+  size      Int?
+  metadata  String   @default("{}")
+  createdAt DateTime @default(now())
+}
+
+model GameLike {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([userId, gameId])
+}
+
+model GameFavorite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([userId, gameId])
 }

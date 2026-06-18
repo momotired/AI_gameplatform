@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { compare, hash } from "bcryptjs";
+import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 const SESSION_COOKIE = "gameforge_session";
@@ -10,6 +11,7 @@ export type SessionUser = {
   id: string;
   email: string;
   nickname: string;
+  role: UserRole;
 };
 
 export async function hashPassword(password: string) {
@@ -100,10 +102,15 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       id: true,
       email: true,
       nickname: true,
+      role: true,
     },
   });
 
   return user;
+}
+
+export function canManageGame(user: SessionUser | null, creatorId: string) {
+  return Boolean(user && (user.role === "ADMIN" || user.id === creatorId));
 }
 
 export async function requireUser() {

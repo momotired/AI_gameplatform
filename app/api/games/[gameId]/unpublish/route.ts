@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 type RouteContext = {
@@ -23,7 +23,7 @@ export async function POST(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Game not found." }, { status: 404 });
   }
 
-  if (game.creatorId !== user.id) {
+  if (!canManageGame(user, game.creatorId)) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 

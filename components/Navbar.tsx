@@ -11,10 +11,11 @@ type User = {
   id: string;
   email: string;
   nickname: string;
+  role: "USER" | "ADMIN";
 };
 
-const navLinks = [
-  { href: "/", label: "Home" },
+const publicNavLinks = [{ href: "/", label: "Home" }];
+const authedNavLinks = [
   { href: "/create", label: "Create" },
   { href: "/my-games", label: "My Games" },
 ];
@@ -69,7 +70,7 @@ export function Navbar() {
         </div>
 
         <nav className="flex flex-wrap items-center gap-2">
-          {navLinks.map((link) => (
+          {[...publicNavLinks, ...(user ? authedNavLinks : [])].map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -87,7 +88,7 @@ export function Navbar() {
           {loading ? null : user ? (
             <>
               <span className="rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
-                {user.nickname}
+                {user.nickname} · {user.role}
               </span>
               <Button variant="secondary" onClick={handleLogout}>
                 <LogOut size={16} />

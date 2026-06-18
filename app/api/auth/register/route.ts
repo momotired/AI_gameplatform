@@ -46,6 +46,7 @@ export async function POST(request: Request) {
         id: true,
         email: true,
         nickname: true,
+        role: true,
       },
     });
 

@@ -23,6 +23,7 @@ export async function POST(request: Request) {
         id: true,
         email: true,
         nickname: true,
+        role: true,
         passwordHash: true,
       },
     });
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
         id: user.id,
         email: user.email,
         nickname: user.nickname,
+        role: user.role,
       },
     });
   } catch {

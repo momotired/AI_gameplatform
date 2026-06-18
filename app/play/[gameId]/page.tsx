@@ -4,7 +4,7 @@ import { LinkButton } from "@/components/Button";
 import { PageContainer } from "@/components/PageContainer";
 import { PlayCounter } from "@/components/PlayCounter";
 import { StatusBadge } from "@/components/StatusBadge";
-import { getCurrentUser } from "@/lib/auth";
+import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 type PlayPageProps = {
@@ -40,7 +40,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
     notFound();
   }
 
-  if (game.status !== "published" && game.creatorId !== user?.id) {
+  if (game.status !== "published" && !canManageGame(user, game.creatorId)) {
     return (
       <PageContainer className="max-w-3xl">
         <div className="rounded-lg border border-slate-200 bg-white p-8 shadow-sm">
