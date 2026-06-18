@@ -1,4 +1,4 @@
-import { ArrowLeft, Gamepad2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText, Gamepad2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { LinkButton } from "@/components/Button";
 import { GameFrame } from "@/components/GameFrame";
@@ -30,6 +30,15 @@ export default async function PlayPage({ params }: PlayPageProps) {
       status: true,
       bundleUrl: true,
       manifestUrl: true,
+      sourceType: true,
+      currentVersion: {
+        select: {
+          version: true,
+          bundleUrl: true,
+          manifestUrl: true,
+          sourceType: true,
+        },
+      },
       playCount: true,
       creator: {
         select: {
@@ -95,10 +104,50 @@ export default async function PlayPage({ params }: PlayPageProps) {
               </div>
             </div>
           </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <h2 className="text-sm font-bold text-slate-950">Runtime Source</h2>
+            <div className="mt-3 grid gap-3 text-sm">
+              <RuntimeRow label="bundleUrl" value={game.bundleUrl ?? "Missing"} href={game.bundleUrl} />
+              <RuntimeRow label="manifestUrl" value={game.manifestUrl ?? "Missing"} href={game.manifestUrl} />
+              <RuntimeRow label="sourceType" value={game.sourceType} />
+              <RuntimeRow label="currentVersion" value={game.currentVersion?.version ? `v${game.currentVersion.version}` : "v1"} />
+              <RuntimeRow label="storage provider" value={storageProvider(game.bundleUrl)} />
+            </div>
+            {game.manifestUrl ? (
+              <LinkButton href={game.manifestUrl} variant="secondary" target="_blank" className="mt-4">
+                <FileText size={16} />
+                View Manifest
+              </LinkButton>
+            ) : null}
+          </div>
         </div>
 
         <GameFrame src={game.bundleUrl} title={game.title} />
       </section>
     </PageContainer>
   );
+}
+
+function RuntimeRow({ label, value, href }: { label: string; value: string; href?: string | null }) {
+  return (
+    <div>
+      <div className="font-semibold text-slate-500">{label}</div>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="mt-1 inline-flex max-w-full items-center gap-1 break-all font-medium text-cyan-700 hover:underline">
+          {value}
+          <ExternalLink size={13} />
+        </a>
+      ) : (
+        <div className="mt-1 break-all text-slate-950">{value}</div>
+      )}
+    </div>
+  );
+}
+
+function storageProvider(bundleUrl?: string | null) {
+  if (!bundleUrl) return "none";
+  if (bundleUrl.startsWith("/storage/")) return "LocalStorageService";
+  if (bundleUrl.startsWith("/generated-games/")) return "Static public generated-games";
+  return "External/static URL";
 }

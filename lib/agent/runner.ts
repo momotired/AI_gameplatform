@@ -140,6 +140,19 @@ function createAgentGraph() {
 }
 
 async function planNode(state: AgentGraphState) {
+  const assets = await prisma.asset.findMany({
+    where: { taskId: state.taskId },
+    select: {
+      id: true,
+      filename: true,
+      mimeType: true,
+      size: true,
+      type: true,
+      url: true,
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
   const input: AgentGameInput = {
     taskId: state.taskId,
     userId: state.userId,
@@ -150,13 +163,14 @@ async function planNode(state: AgentGraphState) {
     taskType: state.payload.taskType ?? "create",
     gameId: state.payload.gameId,
     versionId: state.payload.versionId,
+    assets,
   };
 
   await updateTask(state.taskId, await getTaskLogs(state.taskId), {
     status: "planning",
     currentStep: "plan",
     progress: 10,
-  }, `Planning ${input.taskType} request.`);
+  }, `Planning ${input.taskType} request with ${assets.length} uploaded asset(s).`);
 
   return { input };
 }
@@ -271,7 +285,7 @@ async function safetyCheckNode(state: AgentGraphState) {
     return { errors: result.errors };
   }
 
-  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Safety check passed.");
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Safety check passed: required files, manifest, script references, path whitelist, forbidden patterns, and node --check are valid.");
   return { errors: [] };
 }
 
@@ -288,7 +302,7 @@ async function sandboxTestNode(state: AgentGraphState) {
     return { errors: result.errors };
   }
 
-  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Sandbox test passed.");
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Sandbox test passed: LocalSandboxService completed static runtime checks.");
   return { errors: [] };
 }
 
@@ -456,7 +470,7 @@ async function packageCreatedGame(
       style: input.style,
       status: "draft",
       sourceType: "generated",
-      tags: "[]",
+      tags: JSON.stringify(["generated", input.genre, input.style]),
       bundleUrl,
       manifestUrl,
     },
@@ -478,6 +492,11 @@ async function packageCreatedGame(
   await prisma.game.update({
     where: { id: game.id },
     data: { currentVersionId: version.id },
+  });
+
+  await prisma.asset.updateMany({
+    where: { taskId: state.taskId, userId: input.userId },
+    data: { gameId: game.id },
   });
 
   return { gameId: game.id, versionId: version.id };
@@ -513,6 +532,11 @@ async function packageEditedVersion(
       currentVersionId: version.id,
       description: state.description || undefined,
     },
+  });
+
+  await prisma.asset.updateMany({
+    where: { taskId: state.taskId, userId: input.userId },
+    data: { gameId: input.gameId },
   });
 
   return { gameId: input.gameId as string, versionId: version.id };
@@ -637,6 +661,8 @@ function parseTaskPayload(value: string): TaskPayload {
       gameId: parsed.gameId,
       versionId: parsed.versionId,
       instruction: parsed.instruction,
+      assetIds: Array.isArray(parsed.assetIds) ? parsed.assetIds.map(String) : [],
+      assets: Array.isArray(parsed.assets) ? parsed.assets : [],
     };
   } catch {
     return {

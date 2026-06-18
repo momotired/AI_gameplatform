@@ -21,6 +21,7 @@ model User {
   games        Game[]
   oauthAccounts OAuthAccount[]
   generationTasks GenerationTask[]
+  assets       Asset[]
   likes        GameLike[]
   favorites    GameFavorite[]
   createdAt    DateTime @default(now())
@@ -91,6 +92,7 @@ model GenerationTask {
   manifestUrl  String?
   versionId    String?
   version      GameVersion? @relation(fields: [versionId], references: [id])
+  assets       Asset[]
   startedAt    DateTime?
   finishedAt   DateTime?
   createdAt    DateTime  @default(now())
@@ -117,8 +119,12 @@ model GameVersion {
 
 model Asset {
   id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
   gameId    String?
   game      Game?    @relation(fields: [gameId], references: [id])
+  taskId    String?
+  task      GenerationTask? @relation(fields: [taskId], references: [id])
   type      String
   url       String
   filename  String?

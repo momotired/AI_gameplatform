@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { ExternalLink, FileText, RotateCcw, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, LinkButton } from "@/components/Button";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -17,13 +17,30 @@ type Task = {
   bundleUrl: string | null;
   manifestUrl: string | null;
   versionId: string | null;
-  game: { id: string; title: string; status: string } | null;
+  taskType?: string;
+  game: { id: string; title: string; status: string; sourceType?: string } | null;
+  version?: { id: string; version: number; sourceType: string } | null;
+  assets?: TaskAsset[];
+  report?: {
+    safetyCheck: string | null;
+    sandboxTest: string | null;
+    llm: string | null;
+  };
   request?: {
     title?: string;
     genre?: string;
     style?: string;
     prompt?: string;
   };
+};
+
+type TaskAsset = {
+  id: string;
+  type: string;
+  url: string;
+  filename: string | null;
+  mimeType: string | null;
+  size: number | null;
 };
 
 type TaskStatusPanelProps = {
@@ -35,6 +52,7 @@ const activeStatuses = new Set(["pending", "planning", "generating", "checking",
 export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
   const [task, setTask] = useState(initialTask);
   const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
 
   useEffect(() => {
@@ -96,6 +114,25 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
     }
   }
 
+  async function publish() {
+    if (!task.gameId) {
+      return;
+    }
+
+    setPublishing(true);
+    try {
+      const response = await fetch(`/api/games/${task.gameId}/publish`, { method: "POST" });
+      if (!response.ok) {
+        return;
+      }
+      const nextResponse = await fetch(`/api/tasks/${task.id}`, { cache: "no-store" });
+      const data = (await nextResponse.json()) as { task: Task };
+      setTask(data.task);
+    } finally {
+      setPublishing(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
@@ -134,14 +171,63 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           </div>
           <div className="rounded-md bg-slate-50 p-3">
             <div className="font-semibold text-slate-500">Version</div>
-            <div className="mt-1 text-slate-950">{task.versionId ? "Created" : "Pending"}</div>
+            <div className="mt-1 text-slate-950">{task.version?.version ? `v${task.version.version}` : task.versionId ? "Created" : "Pending"}</div>
           </div>
         </div>
+
+        <div className="mt-4 grid gap-3 text-sm lg:grid-cols-2">
+          <InfoRow label="Game ID" value={task.gameId ?? "Pending"} />
+          <InfoRow label="Version ID" value={task.versionId ?? "Pending"} />
+          <InfoRow label="Source type" value={task.game?.sourceType ?? task.version?.sourceType ?? "Pending"} />
+          <InfoRow label="Task type" value={task.taskType ?? "create"} />
+          <InfoRow label="Bundle URL" value={task.bundleUrl ?? "Pending"} href={task.bundleUrl} />
+          <InfoRow label="Manifest URL" value={task.manifestUrl ?? "Pending"} href={task.manifestUrl} />
+        </div>
+
+        <div className="mt-4 grid gap-3 text-sm lg:grid-cols-3">
+          <ReportRow label="LLM / Generator" value={task.report?.llm} />
+          <ReportRow label="Safety check" value={task.report?.safetyCheck} />
+          <ReportRow label="Sandbox test" value={task.report?.sandboxTest} />
+        </div>
+
+        {task.assets && task.assets.length > 0 ? (
+          <div className="mt-5 rounded-lg border border-slate-200 bg-white p-4">
+            <h2 className="text-sm font-bold text-slate-950">Uploaded assets</h2>
+            <div className="mt-3 grid gap-2">
+              {task.assets.map((asset) => (
+                <a
+                  key={asset.id}
+                  href={asset.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+                >
+                  <span className="font-semibold">{asset.filename ?? asset.id}</span>
+                  <span className="text-xs text-slate-500">
+                    {asset.type} · {asset.mimeType ?? "unknown"} · {asset.size ? formatBytes(asset.size) : "unknown size"}
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <div className="mt-5 flex flex-wrap gap-3">
           {task.status === "success" && task.gameId ? (
             <>
               <LinkButton href={`/preview/${task.gameId}`}>Preview</LinkButton>
+              {task.game?.status !== "published" ? (
+                <Button onClick={publish} disabled={publishing}>
+                  <Send size={16} />
+                  Publish
+                </Button>
+              ) : null}
+              {task.manifestUrl ? (
+                <LinkButton href={task.manifestUrl} variant="secondary" target="_blank">
+                  <FileText size={16} />
+                  View Manifest
+                </LinkButton>
+              ) : null}
               <LinkButton href="/my-games" variant="secondary">
                 My Games
               </LinkButton>
@@ -173,6 +259,37 @@ function parseEventData(value: string) {
   } catch {
     return null;
   }
+}
+
+function InfoRow({ label, value, href }: { label: string; value: string; href?: string | null }) {
+  return (
+    <div className="rounded-md bg-slate-50 p-3">
+      <div className="font-semibold text-slate-500">{label}</div>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="mt-1 inline-flex max-w-full items-center gap-1 break-all font-medium text-cyan-700 hover:underline">
+          {value}
+          <ExternalLink size={13} />
+        </a>
+      ) : (
+        <div className="mt-1 break-all text-slate-950">{value}</div>
+      )}
+    </div>
+  );
+}
+
+function ReportRow({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="rounded-md bg-emerald-50 p-3 text-emerald-950">
+      <div className="font-semibold text-emerald-700">{label}</div>
+      <div className="mt-1 text-xs leading-5">{value ?? "Pending"}</div>
+    </div>
+  );
+}
+
+function formatBytes(value: number) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function parseLogs(value: string) {

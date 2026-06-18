@@ -12,8 +12,12 @@ export async function GET() {
       genre: true,
       style: true,
       status: true,
+      coverUrl: true,
       bundleUrl: true,
       manifestUrl: true,
+      sourceType: true,
+      tags: true,
+      publishedAt: true,
       playCount: true,
       creator: {
         select: {

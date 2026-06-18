@@ -6,7 +6,7 @@ import { ModifyGameForm } from "@/components/ModifyGameForm";
 import { PageContainer } from "@/components/PageContainer";
 import { PreviewActions } from "@/components/PreviewActions";
 import { StatusBadge } from "@/components/StatusBadge";
-import { getCurrentUser } from "@/lib/auth";
+import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 type PreviewPageProps = {
@@ -34,6 +34,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
       genre: true,
       style: true,
       status: true,
+      sourceType: true,
       bundleUrl: true,
       manifestUrl: true,
       playCount: true,
@@ -49,7 +50,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
     notFound();
   }
 
-  if (game.creatorId !== user.id) {
+  if (!canManageGame(user, game.creatorId)) {
     return (
       <PageContainer className="max-w-3xl">
         <div className="rounded-lg border border-slate-200 bg-white p-8 shadow-sm">
@@ -99,6 +100,20 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
             <div className="rounded-md bg-slate-50 p-3">
               <div className="font-semibold text-slate-500">Preview access</div>
               <div className="mt-1 text-slate-950">{user.role}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 p-3">
+              <div className="font-semibold text-slate-500">Source type</div>
+              <div className="mt-1 text-slate-950">{game.sourceType}</div>
+            </div>
+            <div className="rounded-md bg-slate-50 p-3">
+              <div className="font-semibold text-slate-500">Manifest</div>
+              {game.manifestUrl ? (
+                <a href={game.manifestUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
+                  {game.manifestUrl}
+                </a>
+              ) : (
+                <div className="mt-1 text-slate-950">Missing</div>
+              )}
             </div>
           </div>
 

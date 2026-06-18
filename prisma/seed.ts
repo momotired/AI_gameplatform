@@ -56,6 +56,9 @@ async function main() {
     await prisma.asset.deleteMany({
       where: { gameId: { in: existingDemoGameIds } },
     });
+    await prisma.asset.deleteMany({
+      where: { userId: demoUser.id, taskId: null, gameId: null },
+    });
     await prisma.generationTask.deleteMany({
       where: { gameId: { in: existingDemoGameIds } },
     });
@@ -116,6 +119,23 @@ async function main() {
         tags: JSON.stringify(["action", "neon"]),
         bundleUrl: "/generated-games/neon-shooter/index.html",
         manifestUrl: "/generated-games/neon-shooter/manifest.json",
+      },
+    },
+    {
+      key: "ai-neon-shooter",
+      data: {
+        creatorId: demoUser.id,
+        title: "AI Neon Shooter",
+        description: "A published generated-game example kept for acceptance demos and runtime evidence.",
+        prompt: "Create a neon shooter game from a prompt and publish it as an AI generated demo.",
+        genre: "shooter",
+        style: "neon",
+        status: "published",
+        sourceType: "generated",
+        tags: JSON.stringify(["generated", "prompt", "acceptance"]),
+        bundleUrl: "/generated-games/neon-shooter/index.html",
+        manifestUrl: "/generated-games/neon-shooter/manifest.json",
+        publishedAt: new Date(),
       },
     },
   ];

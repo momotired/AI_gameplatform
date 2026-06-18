@@ -5,8 +5,12 @@ export type PublicGame = {
   genre: string;
   style: string;
   status: string;
+  coverUrl?: string | null;
   bundleUrl: string | null;
   manifestUrl: string | null;
+  sourceType?: string;
+  tags?: string;
+  publishedAt?: string | Date | null;
   playCount: number;
   creator: {
     nickname: string;
@@ -20,6 +24,8 @@ export type MyGame = {
   genre: string;
   style: string;
   status: string;
+  sourceType?: string;
+  tags?: string;
   bundleUrl: string | null;
   manifestUrl: string | null;
   playCount: number;

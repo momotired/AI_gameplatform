@@ -46,6 +46,10 @@ export class OpenAICompatibleClient {
           ],
           feedback,
           existingFiles: input.existingFiles,
+          uploadedAssets: input.assets ?? [],
+          assetGuidance: input.assets?.length
+            ? "Use uploaded asset metadata as creative context. Do not fetch asset URLs from the game runtime; mention relevant assets in manifest metadata only."
+            : undefined,
           responseShape: {
             description: "string",
             files: [{ path: "index.html", content: "file content" }],

@@ -45,6 +45,34 @@ export async function GET(_request: Request, context: RouteContext) {
             versionId: true,
             bundleUrl: true,
             manifestUrl: true,
+            attemptCount: true,
+            taskType: true,
+            assets: {
+              select: {
+                id: true,
+                type: true,
+                url: true,
+                filename: true,
+                mimeType: true,
+                size: true,
+              },
+              orderBy: { createdAt: "asc" },
+            },
+            game: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                sourceType: true,
+              },
+            },
+            version: {
+              select: {
+                id: true,
+                version: true,
+                sourceType: true,
+              },
+            },
           },
         });
 
@@ -53,7 +81,8 @@ export async function GET(_request: Request, context: RouteContext) {
           break;
         }
 
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ task: nextTask })}\n\n`));
+        const logs = parseLogs(nextTask.logs);
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ task: { ...nextTask, report: buildReport(logs) } })}\n\n`));
 
         if (nextTask.status === "success" || nextTask.status === "failed") {
           break;
@@ -74,4 +103,25 @@ export async function GET(_request: Request, context: RouteContext) {
       Connection: "keep-alive",
     },
   });
+}
+
+function parseLogs(value: string) {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function buildReport(logs: string[]) {
+  return {
+    safetyCheck: findLast(logs, "Safety check"),
+    sandboxTest: findLast(logs, "Sandbox test"),
+    llm: findLast(logs, "Generated files with OpenAI-compatible LLM") ?? findLast(logs, "template fallback"),
+  };
+}
+
+function findLast(logs: string[], text: string) {
+  return [...logs].reverse().find((log) => log.toLowerCase().includes(text.toLowerCase())) ?? null;
 }

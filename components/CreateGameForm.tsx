@@ -1,7 +1,8 @@
 "use client";
 
+import { FileUp, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { ChangeEvent, FormEvent, useState } from "react";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { Select } from "@/components/Select";
@@ -12,14 +13,19 @@ export function CreateGameForm() {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+
+  function handleFiles(event: ChangeEvent<HTMLInputElement>) {
+    setFiles(Array.from(event.target.files ?? []));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    const title = String(formData.get("title") ?? "").trim();
-    const prompt = String(formData.get("prompt") ?? "").trim();
-    const genre = String(formData.get("genre") ?? "dodge");
-    const style = String(formData.get("style") ?? "pixel");
+    formData.delete("assets");
+    for (const file of files) {
+      formData.append("assets", file);
+    }
 
     setMessage("");
     setSubmitting(true);
@@ -27,8 +33,7 @@ export function CreateGameForm() {
     try {
       const response = await fetch("/api/tasks", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, prompt, genre, style }),
+        body: formData,
       });
       const data = (await response.json()) as { task?: { id: string }; error?: string };
 
@@ -52,9 +57,58 @@ export function CreateGameForm() {
         <Select label="Genre" name="genre" options={[...genres]} />
         <Select label="Style" name="style" options={[...styles]} />
       </div>
+      <div className="space-y-3">
+        <label className="block text-sm font-semibold text-slate-700" htmlFor="assets">
+          Reference assets
+        </label>
+        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-sm text-slate-600">
+              Upload images, video, audio, zip files, or other references. Current Agent uses metadata as generation context.
+            </div>
+            <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm ring-1 ring-slate-300 transition hover:bg-slate-50">
+              <FileUp size={16} />
+              Choose files
+              <input
+                id="assets"
+                name="assets"
+                type="file"
+                multiple
+                className="sr-only"
+                accept="image/*,video/*,audio/*,.zip,application/zip,*/*"
+                onChange={handleFiles}
+              />
+            </label>
+          </div>
+          {files.length > 0 ? (
+            <div className="mt-4 space-y-2">
+              {files.map((file, index) => (
+                <div key={`${file.name}-${file.size}-${index}`} className="flex items-center justify-between gap-3 rounded-md bg-white px-3 py-2 text-sm text-slate-700">
+                  <span className="min-w-0 truncate">{file.name}</span>
+                  <span className="shrink-0 text-xs text-slate-500">{formatBytes(file.size)}</span>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-slate-600 hover:text-slate-950"
+                onClick={() => setFiles([])}
+              >
+                <X size={14} />
+                Clear files
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
       <Button type="submit" disabled={submitting}>
         {submitting ? "Creating task..." : "Generate Game"}
       </Button>
     </form>
   );
+}
+
+function formatBytes(value: number) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }

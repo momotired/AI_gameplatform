@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { runGenerationTask } from "@/lib/agent";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { storageService } from "@/lib/storage";
+import { classifyAssetType, safeStorageName } from "@/lib/utils";
 import { getStringField, genres, styles } from "@/lib/validations";
 
 export async function POST(request: Request) {
@@ -11,12 +13,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const body = (await request.json()) as {
-    title?: unknown;
-    prompt?: unknown;
-    genre?: unknown;
-    style?: unknown;
-  };
+  const body = await readTaskRequest(request);
   const title = getStringField(body.title);
   const prompt = getStringField(body.prompt);
   const genre = getStringField(body.genre);
@@ -38,19 +35,124 @@ export async function POST(request: Request) {
   const task = await prisma.generationTask.create({
     data: {
       userId: user.id,
-      prompt: JSON.stringify({ title, prompt, genre, style }),
+      prompt: JSON.stringify({
+        title,
+        prompt,
+        genre,
+        style,
+        assets: body.files.map((file) => ({
+          filename: file.name,
+          mimeType: file.type || "application/octet-stream",
+          size: file.size,
+          type: classifyAssetType(file.type || "application/octet-stream", file.name),
+        })),
+      }),
       status: "pending",
       progress: 0,
       currentStep: "queued",
       taskType: "create",
-      logs: JSON.stringify([`${new Date().toISOString()} Task created.`]),
+      logs: JSON.stringify([`${new Date().toISOString()} Task created with ${body.files.length} uploaded asset(s).`]),
     },
     select: {
       id: true,
     },
   });
 
+  const assets = await saveTaskAssets(task.id, user.id, body.files);
+  if (assets.length > 0) {
+    await prisma.generationTask.update({
+      where: { id: task.id },
+      data: {
+        prompt: JSON.stringify({
+          title,
+          prompt,
+          genre,
+          style,
+          assetIds: assets.map((asset) => asset.id),
+          assets: assets.map((asset) => ({
+            id: asset.id,
+            filename: asset.filename,
+            mimeType: asset.mimeType,
+            size: asset.size,
+            type: asset.type,
+            url: asset.url,
+          })),
+        }),
+      },
+    });
+  }
+
   void runGenerationTask(task.id);
 
   return NextResponse.json({ task });
+}
+
+async function readTaskRequest(request: Request) {
+  const contentType = request.headers.get("content-type") ?? "";
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await request.formData();
+    return {
+      title: formData.get("title"),
+      prompt: formData.get("prompt"),
+      genre: formData.get("genre"),
+      style: formData.get("style"),
+      files: formData.getAll("assets").filter((value): value is File => value instanceof File && value.size > 0),
+    };
+  }
+
+  const body = (await request.json()) as {
+    title?: unknown;
+    prompt?: unknown;
+    genre?: unknown;
+    style?: unknown;
+  };
+
+  return {
+    ...body,
+    files: [] as File[],
+  };
+}
+
+async function saveTaskAssets(taskId: string, userId: string, files: File[]) {
+  const assets = [];
+
+  for (const file of files) {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const filename = file.name || "upload";
+    const mimeType = file.type || "application/octet-stream";
+    const type = classifyAssetType(mimeType, filename);
+    const stored = await storageService.putObject({
+      key: `assets/tasks/${taskId}/${Date.now()}-${safeStorageName(filename)}`,
+      content: bytes,
+      contentType: mimeType,
+    });
+
+    const asset = await prisma.asset.create({
+      data: {
+        userId,
+        taskId,
+        type,
+        url: stored.url,
+        filename,
+        mimeType,
+        size: file.size,
+        metadata: JSON.stringify({
+          storageProvider: "local",
+          source: "create-upload",
+        }),
+      },
+      select: {
+        id: true,
+        filename: true,
+        mimeType: true,
+        size: true,
+        type: true,
+        url: true,
+      },
+    });
+    assets.push(asset);
+  }
+
+  return assets;
 }
