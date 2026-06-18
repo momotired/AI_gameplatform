@@ -134,11 +134,12 @@ async function saveTaskAssets(taskId: string, userId: string, files: File[]) {
         taskId,
         type,
         url: stored.url,
+        storageKey: stored.key,
+        storageProvider: stored.provider,
         filename,
         mimeType,
         size: file.size,
         metadata: JSON.stringify({
-          storageProvider: "local",
           source: "create-upload",
         }),
       },
@@ -149,6 +150,8 @@ async function saveTaskAssets(taskId: string, userId: string, files: File[]) {
         size: true,
         type: true,
         url: true,
+        storageKey: true,
+        storageProvider: true,
       },
     });
     assets.push(asset);

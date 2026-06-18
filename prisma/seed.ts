@@ -1,5 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { storageService } from "../lib/storage";
 
 const prisma = new PrismaClient();
 
@@ -141,8 +144,16 @@ async function main() {
   ];
 
   for (const seedGame of games) {
+    const bundle = await seedBundle(seedGame.key);
     const game = await prisma.game.create({
-      data: seedGame.data,
+      data: {
+        ...seedGame.data,
+        bundleUrl: bundle.bundleUrl,
+        bundleKey: bundle.bundleKey,
+        manifestUrl: bundle.manifestUrl,
+        manifestKey: bundle.manifestKey,
+        storageProvider: bundle.storageProvider,
+      },
     });
 
     const version = await prisma.gameVersion.create({
@@ -152,7 +163,10 @@ async function main() {
         title: game.title,
         prompt: game.prompt,
         bundleUrl: game.bundleUrl,
+        bundleKey: game.bundleKey,
         manifestUrl: game.manifestUrl,
+        manifestKey: game.manifestKey,
+        storageProvider: game.storageProvider,
         sourceType: game.sourceType,
         notes: "Seed version placeholder.",
       },
@@ -163,6 +177,49 @@ async function main() {
       data: { currentVersionId: version.id },
     });
   }
+}
+
+async function seedBundle(gameKey: string) {
+  const sourceKey = gameKey === "ai-neon-shooter" ? "neon-shooter" : gameKey;
+  const baseKey = `games/seed/${gameKey}`;
+  const files = ["index.html", "main.js", "style.css", "manifest.json"];
+  let bundleUrl = "";
+  let bundleKey = "";
+  let manifestUrl = "";
+  let manifestKey = "";
+
+  for (const fileName of files) {
+    const content = await readFile(path.join(process.cwd(), "public", "generated-games", sourceKey, fileName));
+    const stored = await storageService.putObject({
+      key: `${baseKey}/${fileName}`,
+      content,
+      contentType: contentTypeFor(fileName),
+    });
+    if (fileName === "index.html") {
+      bundleUrl = stored.url;
+      bundleKey = stored.key;
+    }
+    if (fileName === "manifest.json") {
+      manifestUrl = stored.url;
+      manifestKey = stored.key;
+    }
+  }
+
+  return {
+    bundleUrl,
+    bundleKey,
+    manifestUrl,
+    manifestKey,
+    storageProvider: storageService.getProvider(),
+  };
+}
+
+function contentTypeFor(fileName: string) {
+  if (fileName.endsWith(".html")) return "text/html; charset=utf-8";
+  if (fileName.endsWith(".js")) return "application/javascript; charset=utf-8";
+  if (fileName.endsWith(".css")) return "text/css; charset=utf-8";
+  if (fileName.endsWith(".json")) return "application/json; charset=utf-8";
+  return "application/octet-stream";
 }
 
 main()

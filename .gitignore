@@ -19,8 +19,7 @@ prisma/dev.db-journal
 prisma/*.db
 prisma/*.db-journal
 
-# Runtime generated game output
-public/storage/games/generated/
-public/storage/assets/
+# Runtime object storage output
+public/storage/
 
 AGENTS.md

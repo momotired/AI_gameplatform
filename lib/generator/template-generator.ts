@@ -32,7 +32,10 @@ export class TemplateGameGenerator implements GameGenerator {
 
     return {
       bundleUrl: bundle.url,
+      bundleKey: bundle.key,
       manifestUrl: manifestObject.url,
+      manifestKey: manifestObject.key,
+      storageProvider: this.storage.getProvider(),
       sourceType: "generated",
       logs: ["Template generator wrote placeholder bundle and manifest."],
     };

@@ -15,11 +15,14 @@ type Task = {
   logs: string[];
   errorMessage: string | null;
   bundleUrl: string | null;
+  bundleKey?: string | null;
   manifestUrl: string | null;
+  manifestKey?: string | null;
+  storageProvider?: string | null;
   versionId: string | null;
   taskType?: string;
-  game: { id: string; title: string; status: string; sourceType?: string } | null;
-  version?: { id: string; version: number; sourceType: string } | null;
+  game: { id: string; title: string; status: string; sourceType?: string; storageProvider?: string } | null;
+  version?: { id: string; version: number; sourceType: string; storageProvider?: string } | null;
   assets?: TaskAsset[];
   report?: {
     safetyCheck: string | null;
@@ -38,6 +41,8 @@ type TaskAsset = {
   id: string;
   type: string;
   url: string;
+  storageKey?: string | null;
+  storageProvider?: string | null;
   filename: string | null;
   mimeType: string | null;
   size: number | null;
@@ -180,6 +185,9 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           <InfoRow label="Version ID" value={task.versionId ?? "Pending"} />
           <InfoRow label="Source type" value={task.game?.sourceType ?? task.version?.sourceType ?? "Pending"} />
           <InfoRow label="Task type" value={task.taskType ?? "create"} />
+          <InfoRow label="Storage provider" value={task.storageProvider ?? task.game?.storageProvider ?? task.version?.storageProvider ?? "Pending"} />
+          <InfoRow label="Bundle key" value={task.bundleKey ?? "Pending"} />
+          <InfoRow label="Manifest key" value={task.manifestKey ?? "Pending"} />
           <InfoRow label="Bundle URL" value={task.bundleUrl ?? "Pending"} href={task.bundleUrl} />
           <InfoRow label="Manifest URL" value={task.manifestUrl ?? "Pending"} href={task.manifestUrl} />
         </div>
@@ -206,6 +214,7 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
                   <span className="text-xs text-slate-500">
                     {asset.type} · {asset.mimeType ?? "unknown"} · {asset.size ? formatBytes(asset.size) : "unknown size"}
                   </span>
+                  {asset.storageKey ? <span className="basis-full break-all text-xs text-slate-500">{asset.storageProvider ?? "local"}:{asset.storageKey}</span> : null}
                 </a>
               ))}
             </div>

@@ -30,14 +30,20 @@ export default async function PlayPage({ params }: PlayPageProps) {
       style: true,
       status: true,
       bundleUrl: true,
+      bundleKey: true,
       manifestUrl: true,
+      manifestKey: true,
+      storageProvider: true,
       sourceType: true,
       currentVersion: {
         select: {
           version: true,
           bundleUrl: true,
+          bundleKey: true,
           manifestUrl: true,
+          manifestKey: true,
           sourceType: true,
+          storageProvider: true,
         },
       },
       playCount: true,
@@ -69,7 +75,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
   }
 
   const published = game.status === "published";
-  const aspectRatio = await getBundleAspectRatio(game.bundleUrl);
+  const aspectRatio = await getBundleAspectRatio(game.bundleKey, game.bundleUrl);
 
   return (
     <PageContainer className="space-y-6">
@@ -114,7 +120,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
               <RuntimeRow label="manifestUrl" value={game.manifestUrl ?? "Missing"} href={game.manifestUrl} />
               <RuntimeRow label="sourceType" value={game.sourceType} />
               <RuntimeRow label="currentVersion" value={game.currentVersion?.version ? `v${game.currentVersion.version}` : "v1"} />
-              <RuntimeRow label="storage provider" value={storageProvider(game.bundleUrl)} />
+              <RuntimeRow label="storage provider" value={game.storageProvider} />
             </div>
             {game.manifestUrl ? (
               <LinkButton href={game.manifestUrl} variant="secondary" target="_blank" className="mt-4">
@@ -145,11 +151,4 @@ function RuntimeRow({ label, value, href }: { label: string; value: string; href
       )}
     </div>
   );
-}
-
-function storageProvider(bundleUrl?: string | null) {
-  if (!bundleUrl) return "none";
-  if (bundleUrl.startsWith("/storage/")) return "LocalStorageService";
-  if (bundleUrl.startsWith("/generated-games/")) return "Static public generated-games";
-  return "External/static URL";
 }

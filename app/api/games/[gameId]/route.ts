@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { storageService } from "@/lib/storage";
 
 type RouteContext = {
   params: Promise<{ gameId: string }>;
@@ -23,7 +24,10 @@ export async function GET(_request: Request, context: RouteContext) {
       status: true,
       coverUrl: true,
       bundleUrl: true,
+      bundleKey: true,
       manifestUrl: true,
+      manifestKey: true,
+      storageProvider: true,
       sourceType: true,
       tags: true,
       currentVersionId: true,
@@ -60,7 +64,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
   const game = await prisma.game.findUnique({
     where: { id: gameId },
-    select: { id: true, creatorId: true, title: true },
+    select: { id: true, creatorId: true, title: true, bundleKey: true, storageProvider: true },
   });
 
   if (!game) {
@@ -96,6 +100,10 @@ export async function DELETE(_request: Request, context: RouteContext) {
     await tx.gameVersion.deleteMany({ where: { gameId } });
     await tx.game.delete({ where: { id: gameId } });
   });
+
+  if (game.bundleKey) {
+    await storageService.deletePrefix(game.bundleKey.split("/").slice(0, -1).join("/"));
+  }
 
   return NextResponse.json({
     success: true,

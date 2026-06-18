@@ -53,7 +53,10 @@ model Game {
   status      String    @default("draft")
   coverUrl    String?
   bundleUrl     String?
+  bundleKey     String?
   manifestUrl   String?
+  manifestKey   String?
+  storageProvider String  @default("local")
   sourceType    String    @default("seed")
   tags          String    @default("[]")
   parentGameId  String?
@@ -89,7 +92,10 @@ model GenerationTask {
   retryCount   Int       @default(0)
   taskType     String    @default("create")
   bundleUrl    String?
+  bundleKey    String?
   manifestUrl  String?
+  manifestKey  String?
+  storageProvider String @default("local")
   versionId    String?
   version      GameVersion? @relation(fields: [versionId], references: [id])
   assets       Asset[]
@@ -107,7 +113,10 @@ model GameVersion {
   title       String
   prompt      String?
   bundleUrl   String?
+  bundleKey   String?
   manifestUrl String?
+  manifestKey String?
+  storageProvider String @default("local")
   sourceType  String   @default("seed")
   notes       String?
   currentForGames Game[] @relation("CurrentGameVersion")
@@ -127,6 +136,8 @@ model Asset {
   task      GenerationTask? @relation(fields: [taskId], references: [id])
   type      String
   url       String
+  storageKey String?
+  storageProvider String @default("local")
   filename  String?
   mimeType  String?
   size      Int?

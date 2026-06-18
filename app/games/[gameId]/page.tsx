@@ -5,6 +5,7 @@ import { PageContainer } from "@/components/PageContainer";
 import { StatusBadge } from "@/components/StatusBadge";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { storageService } from "@/lib/storage";
 import { formatDate, parseJsonArray } from "@/lib/utils";
 
 type GameDetailsPageProps = {
@@ -41,7 +42,10 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
       tags: true,
       sourceType: true,
       bundleUrl: true,
+      bundleKey: true,
       manifestUrl: true,
+      manifestKey: true,
+      storageProvider: true,
       playCount: true,
       publishedAt: true,
       currentVersion: {
@@ -49,7 +53,10 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
           version: true,
           sourceType: true,
           bundleUrl: true,
+          bundleKey: true,
           manifestUrl: true,
+          manifestKey: true,
+          storageProvider: true,
         },
       },
       creator: {
@@ -80,7 +87,7 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
   }
 
   const tags = parseJsonArray(game.tags);
-  const manifest = await readManifest(game.manifestUrl);
+  const manifest = await readManifest(game.manifestKey, game.manifestUrl);
   const instructions = manifest?.instructions ?? manifest?.controls ?? gameplayFallback(game.genre);
 
   return (
@@ -180,19 +187,20 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-async function readManifest(manifestUrl?: string | null): Promise<ManifestSummary | null> {
-  if (!manifestUrl || !manifestUrl.startsWith("/")) {
-    return null;
-  }
-
+async function readManifest(manifestKey?: string | null, manifestUrl?: string | null): Promise<ManifestSummary | null> {
   try {
-    const { readFile } = await import("node:fs/promises");
-    const path = await import("node:path");
-    const filePath = path.join(process.cwd(), "public", manifestUrl);
-    return JSON.parse(await readFile(filePath, "utf8")) as ManifestSummary;
+    if (manifestKey) {
+      return JSON.parse((await storageService.getObject(manifestKey)).toString("utf8")) as ManifestSummary;
+    }
+    if (manifestUrl?.startsWith("/")) {
+      const { readFile } = await import("node:fs/promises");
+      const path = await import("node:path");
+      return JSON.parse(await readFile(path.join(process.cwd(), "public", manifestUrl), "utf8")) as ManifestSummary;
+    }
   } catch {
     return null;
   }
+  return null;
 }
 
 function gameplayFallback(genre: string) {

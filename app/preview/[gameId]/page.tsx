@@ -37,7 +37,10 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
       status: true,
       sourceType: true,
       bundleUrl: true,
+      bundleKey: true,
       manifestUrl: true,
+      manifestKey: true,
+      storageProvider: true,
       playCount: true,
       creator: {
         select: {
@@ -66,7 +69,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
     );
   }
 
-  const aspectRatio = await getBundleAspectRatio(game.bundleUrl);
+  const aspectRatio = await getBundleAspectRatio(game.bundleKey, game.bundleUrl);
 
   return (
     <PageContainer className="space-y-6">

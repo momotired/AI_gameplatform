@@ -8,7 +8,10 @@ export type GenerateGameInput = {
 
 export type GenerateGameResult = {
   bundleUrl: string;
+  bundleKey: string;
   manifestUrl: string;
+  manifestKey: string;
+  storageProvider: string;
   sourceType: "seed" | "generated" | "remix";
   logs: string[];
 };

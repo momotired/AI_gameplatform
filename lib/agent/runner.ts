@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
@@ -191,11 +191,13 @@ async function loadExistingVersionNode(state: AgentGraphState) {
       genre: true,
       style: true,
       bundleUrl: true,
+      bundleKey: true,
       manifestUrl: true,
+      manifestKey: true,
     },
   });
 
-  if (!game || game.creatorId !== state.userId || !game.bundleUrl) {
+  if (!game || game.creatorId !== state.userId || (!game.bundleKey && !game.bundleUrl)) {
     return { errors: ["Existing game version could not be loaded."], failed: true };
   }
 
@@ -206,7 +208,7 @@ async function loadExistingVersionNode(state: AgentGraphState) {
     gameId: game.id,
   }, "Loading existing bundle for edit task.");
 
-  const files = await readStoredBundleFiles(game.bundleUrl);
+  const files = await readStoredBundleFiles(game.bundleKey, game.bundleUrl);
   const input: AgentGameInput = {
     ...(state.input as AgentGameInput),
     title: game.title,
@@ -379,6 +381,9 @@ async function packageBundleNode(state: AgentGraphState) {
   const baseKey = `games/generated/${state.taskId}-${slug}`;
   let bundleUrl = "";
   let manifestUrl = "";
+  let bundleKey = "";
+  let manifestKey = "";
+  const storageProvider = storageService.getProvider();
 
   for (const file of state.files) {
     const normalizedPath = normalizeGeneratedPath(file.path);
@@ -386,17 +391,23 @@ async function packageBundleNode(state: AgentGraphState) {
       key: `${baseKey}/${normalizedPath}`,
       content: file.content,
     });
-    if (normalizedPath === "index.html") bundleUrl = stored.url;
-    if (normalizedPath === "manifest.json") manifestUrl = stored.url;
+    if (normalizedPath === "index.html") {
+      bundleUrl = stored.url;
+      bundleKey = stored.key;
+    }
+    if (normalizedPath === "manifest.json") {
+      manifestUrl = stored.url;
+      manifestKey = stored.key;
+    }
   }
 
-  if (!bundleUrl || !manifestUrl) {
+  if (!bundleUrl || !manifestUrl || !bundleKey || !manifestKey) {
     throw new Error("Bundle or manifest URL was not created.");
   }
 
   const result = input.taskType === "edit" && input.gameId
-    ? await packageEditedVersion(state, input, bundleUrl, manifestUrl)
-    : await packageCreatedGame(state, input, bundleUrl, manifestUrl);
+    ? await packageEditedVersion(state, input, bundleUrl, manifestUrl, bundleKey, manifestKey, storageProvider)
+    : await packageCreatedGame(state, input, bundleUrl, manifestUrl, bundleKey, manifestKey, storageProvider);
 
   await updateTask(state.taskId, await getTaskLogs(state.taskId), {
     status: "success",
@@ -405,7 +416,10 @@ async function packageBundleNode(state: AgentGraphState) {
     gameId: result.gameId,
     versionId: result.versionId,
     bundleUrl,
+    bundleKey,
     manifestUrl,
+    manifestKey,
+    storageProvider,
     errorMessage: null,
     finishedAt: new Date(),
   }, input.taskType === "edit" ? "Edit succeeded. New version is ready for preview." : "Generation succeeded. Draft game is ready for preview.");
@@ -459,6 +473,9 @@ async function packageCreatedGame(
   input: AgentGameInput,
   bundleUrl: string,
   manifestUrl: string,
+  bundleKey: string,
+  manifestKey: string,
+  storageProvider: string,
 ) {
   const game = await prisma.game.create({
     data: {
@@ -473,6 +490,9 @@ async function packageCreatedGame(
       tags: JSON.stringify(["generated", input.genre, input.style]),
       bundleUrl,
       manifestUrl,
+      bundleKey,
+      manifestKey,
+      storageProvider,
     },
   });
 
@@ -484,6 +504,9 @@ async function packageCreatedGame(
       prompt: game.prompt,
       bundleUrl,
       manifestUrl,
+      bundleKey,
+      manifestKey,
+      storageProvider,
       sourceType: "generated",
       notes: "Initial LangGraph-generated version.",
     },
@@ -507,6 +530,9 @@ async function packageEditedVersion(
   input: AgentGameInput,
   bundleUrl: string,
   manifestUrl: string,
+  bundleKey: string,
+  manifestKey: string,
+  storageProvider: string,
 ) {
   const existingCount = await prisma.gameVersion.count({
     where: { gameId: input.gameId },
@@ -519,6 +545,9 @@ async function packageEditedVersion(
       prompt: input.prompt,
       bundleUrl,
       manifestUrl,
+      bundleKey,
+      manifestKey,
+      storageProvider,
       sourceType: "generated",
       notes: "LangGraph edit version.",
     },
@@ -529,6 +558,9 @@ async function packageEditedVersion(
     data: {
       bundleUrl,
       manifestUrl,
+      bundleKey,
+      manifestKey,
+      storageProvider,
       currentVersionId: version.id,
       description: state.description || undefined,
     },
@@ -592,26 +624,32 @@ async function writeTempFiles(tempDir: string, bundle: GeneratedGameBundle) {
   }
 }
 
-async function readStoredBundleFiles(bundleUrl: string): Promise<GeneratedGameFile[]> {
-  const marker = "/storage/";
-  const markerIndex = bundleUrl.indexOf(marker);
-  if (markerIndex < 0) {
-    throw new Error("Only local storage bundles can be edited in this milestone.");
+async function readStoredBundleFiles(bundleKey?: string | null, bundleUrl?: string | null): Promise<GeneratedGameFile[]> {
+  const entryKey = bundleKey ?? keyFromStorageUrl(bundleUrl);
+  if (!entryKey) {
+    throw new Error("Only object-storage bundles can be edited in this milestone.");
   }
 
-  const relativeEntry = bundleUrl.slice(markerIndex + marker.length);
-  const bundleDir = path.dirname(path.join(process.cwd(), "public", "storage", relativeEntry));
+  const bundleDir = path.posix.dirname(entryKey);
   const fileNames = ["index.html", "main.js", "style.css", "manifest.json"];
   const files: GeneratedGameFile[] = [];
 
   for (const fileName of fileNames) {
     files.push({
       path: fileName,
-      content: await readFile(path.join(bundleDir, fileName), "utf8"),
+      content: (await storageService.getObject(`${bundleDir}/${fileName}`)).toString("utf8"),
     });
   }
 
   return files;
+}
+
+function keyFromStorageUrl(url?: string | null) {
+  const marker = "/storage/";
+  if (!url?.includes(marker)) {
+    return null;
+  }
+  return url.slice(url.indexOf(marker) + marker.length);
 }
 
 async function updateTask(
