@@ -1,0 +1,40 @@
+import { redirect } from "next/navigation";
+import { MyGamesList } from "@/components/MyGamesList";
+import { PageContainer } from "@/components/PageContainer";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+export default async function MyGamesPage() {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const games = await prisma.game.findMany({
+    where: { creatorId: user.id },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      genre: true,
+      style: true,
+      status: true,
+      playCount: true,
+      createdAt: true,
+    },
+  });
+
+  return (
+    <PageContainer className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-black text-slate-950">My Games</h1>
+        <p className="mt-2 text-sm text-slate-600">Manage drafts and published games created by {user.nickname}.</p>
+      </div>
+      <MyGamesList initialGames={games} />
+    </PageContainer>
+  );
+}
