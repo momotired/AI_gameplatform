@@ -75,6 +75,8 @@ SESSION_SECRET="development-session-secret-change-me"
 OPENAI_BASE_URL="https://api.openai.com/v1"
 OPENAI_API_KEY=""
 OPENAI_MODEL="gpt-4.1-mini"
+OPENAI_TIMEOUT_MS="180000"
+ALLOW_TEMPLATE_FALLBACK="false"
 ```
 
 说明：
@@ -84,8 +86,10 @@ OPENAI_MODEL="gpt-4.1-mini"
 - `OPENAI_BASE_URL`：预留给后续 AI 调用，使用 OpenAI 兼容格式。
 - `OPENAI_API_KEY`：预留给后续 AI 调用，填写 OpenAI 或兼容服务的 API Key。
 - `OPENAI_MODEL`：OpenAI-compatible chat completions 模型名。
+- `OPENAI_TIMEOUT_MS`：模型请求超时时间，默认 180 秒。
+- `ALLOW_TEMPLATE_FALLBACK`：是否允许模型失败后使用内置模板兜底，默认 `false`。
 
-如果未配置 `OPENAI_API_KEY`，本地会使用受控模板生成器兜底，方便离线开发和验收。
+如果未配置 `OPENAI_API_KEY`，本地会使用受控模板生成器兜底，方便离线开发和验收。配置了 API key 时，默认不再静默兜底，避免模型失败时所有提示词都生成同一个默认游戏；如需离线演示可显式设置 `ALLOW_TEMPLATE_FALLBACK="true"`。
 
 ## 数据库初始化
 
@@ -191,20 +195,21 @@ Seed 游戏：
 - `GET /api/tasks/[taskId]`
 - `POST /api/tasks/[taskId]/retry`
 
-## Agent 生成流程
+## LangGraph Agent 生成流程
 
-当前版本实现了一个受控 Code Agent 静态游戏生成流程：
+当前版本使用 LangGraph.js 实现受控 Code Agent 静态游戏生成流程：
 
 ```text
 Create 输入创意
 → 创建 GenerationTask
-→ 生成结构化静态游戏文件
+→ LangGraph plan
+→ generateFiles / loadExistingVersion
 → 写入临时目录
-→ 安全检查 / manifest 检查 / node --check
+→ safetyCheck
+→ sandboxTest
 → 失败则最多自动修复 2 次
 → 通过后写入 StorageService
-→ 创建 draft Game
-→ 创建初始 GameVersion
+→ 创建 draft Game 或新 GameVersion
 → Preview
 → Publish
 → Home / Play
@@ -218,7 +223,7 @@ OPENAI_API_KEY
 OPENAI_MODEL
 ```
 
-业务逻辑不绑定具体模型厂商。没有配置 API key 时，会使用内置 `TemplateGameGenerator` 风格的受控模板兜底，仍然走同一套检查、存储和落库流程。
+业务逻辑不绑定具体模型厂商。没有配置 API key 时，会使用内置 `TemplateGameGenerator` 风格的受控模板兜底。配置了 API key 时，模型超时或调用失败会让任务失败并写入日志；只有显式设置 `ALLOW_TEMPLATE_FALLBACK="true"` 才会在失败后兜底。
 
 Agent 只允许生成静态 bundle 文件：
 
@@ -231,6 +236,29 @@ assets/*
 ```
 
 Agent 不会修改平台页面、后端 API、数据库 schema、配置文件、`.env`、`package.json` 或项目根目录业务代码。
+
+## 实时进度机制
+
+任务状态写入 `GenerationTask`：
+
+- `status`
+- `progress`
+- `currentStep`
+- `attemptCount`
+- `logs`
+- `errorMessage`
+- `gameId`
+- `versionId`
+- `bundleUrl`
+- `manifestUrl`
+
+任务页优先使用 SSE：
+
+```text
+GET /api/tasks/[taskId]/events
+```
+
+浏览器不支持 SSE 或连接中断时，页面仍保留轮询刷新。
 
 ## 自我修正与安全检查
 
@@ -257,7 +285,34 @@ Agent 不会修改平台页面、后端 API、数据库 schema、配置文件、
 - `window.top`
 - `parent`
 
-如果检查失败，错误会写入任务日志并反馈给生成器，最多自动修复 2 次。超过次数后任务标记为 `failed`，错误写入 `GenerationTask.errorMessage`，用户可在任务页点击 Retry。
+如果检查失败，错误会写入任务日志并反馈给 LangGraph 的 `fixFiles` 节点，最多自动修复 2 次。超过次数后任务标记为 `failed`，错误写入 `GenerationTask.errorMessage`，用户可在任务页点击 Retry。
+
+## 沙箱测试机制
+
+当前实现 `SandboxService` 抽象，并提供 `LocalSandboxService`：
+
+- 复用安全扫描。
+- 校验 HTML / manifest。
+- 使用 `node --check main.js` 做语法检查。
+
+已预留 `DockerSandboxService` 和 `E2BSandboxService` 类型，后续可以把临时目录检查迁移到 Docker / E2B。
+
+## 多轮修改流程
+
+Preview 页面提供 `Modify this game` 输入框。提交后：
+
+```text
+读取当前 bundle 文件
+→ 创建 taskType=edit 的 GenerationTask
+→ LangGraph loadExistingVersion
+→ apply edit instruction
+→ safetyCheck / sandboxTest / fixFiles
+→ 创建新的 GameVersion
+→ 更新 Game.currentVersionId / bundleUrl / manifestUrl
+→ Preview 新版本
+```
+
+当前不提供复杂版本切换 UI，只保存新版本并让当前游戏指向最新版本。
 
 ## 本地 Storage
 
@@ -274,7 +329,7 @@ public/storage/games/generated/
 - 只生成静态 HTML / CSS / JavaScript / Canvas 游戏。
 - 不引入 npm 包，不依赖外部 CDN。
 - 不生成图片或音频素材。
-- 不做 Docker / E2B 沙箱隔离。
+- 不做真实 Docker / E2B 沙箱隔离。
 - 不做复杂多 Agent 协作。
 - 不做排行榜、评论、点赞、收藏完整交互。
 

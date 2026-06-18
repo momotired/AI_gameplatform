@@ -81,11 +81,16 @@ model GenerationTask {
   prompt       String
   status       String    @default("pending")
   progress     Int       @default(0)
+  currentStep  String?
   logs         String    @default("[]")
   errorMessage String?
+  attemptCount Int       @default(0)
   retryCount   Int       @default(0)
+  taskType     String    @default("create")
   bundleUrl    String?
   manifestUrl  String?
+  versionId    String?
+  version      GameVersion? @relation(fields: [versionId], references: [id])
   startedAt    DateTime?
   finishedAt   DateTime?
   createdAt    DateTime  @default(now())
@@ -104,6 +109,7 @@ model GameVersion {
   sourceType  String   @default("seed")
   notes       String?
   currentForGames Game[] @relation("CurrentGameVersion")
+  generationTasks GenerationTask[]
   createdAt   DateTime @default(now())
 
   @@unique([gameId, version])

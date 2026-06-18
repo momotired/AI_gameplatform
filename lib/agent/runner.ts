@@ -1,14 +1,69 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { checkGeneratedFiles, normalizeGeneratedPath } from "@/lib/agent/checker";
 import { OpenAICompatibleClient } from "@/lib/agent/llm-client";
 import { generateTemplateBundle } from "@/lib/agent/template-agent";
-import type { AgentGameInput, GeneratedGameBundle } from "@/lib/agent/types";
+import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile, TaskPayload } from "@/lib/agent/types";
 import { prisma } from "@/lib/db";
+import { sandboxService } from "@/lib/sandbox";
 import { storageService } from "@/lib/storage";
 
-const maxFixAttempts = 2;
+const maxAttempts = 2;
+
+const AgentState = Annotation.Root({
+  taskId: Annotation<string>,
+  userId: Annotation<string>,
+  payload: Annotation<TaskPayload>,
+  input: Annotation<AgentGameInput | null>({
+    value: (_left, right) => right,
+    default: () => null,
+  }),
+  files: Annotation<GeneratedGameFile[]>({
+    value: (_left, right) => right,
+    default: () => [],
+  }),
+  description: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  logs: Annotation<string[]>({
+    value: (left, right) => [...left, ...right],
+    default: () => [],
+  }),
+  errors: Annotation<string[]>({
+    value: (_left, right) => right,
+    default: () => [],
+  }),
+  attempt: Annotation<number>({
+    value: (_left, right) => right,
+    default: () => 0,
+  }),
+  tempDir: Annotation<string>,
+  bundleUrl: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  manifestUrl: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  gameId: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  versionId: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  failed: Annotation<boolean>({
+    value: (_left, right) => right,
+    default: () => false,
+  }),
+});
+
+type AgentGraphState = typeof AgentState.State;
 
 export async function runGenerationTask(taskId: string) {
   const task = await prisma.generationTask.findUnique({
@@ -25,151 +80,442 @@ export async function runGenerationTask(taskId: string) {
     return;
   }
 
-  const payload = parseTaskPrompt(task.prompt);
-  const input: AgentGameInput = {
-    taskId: task.id,
-    userId: task.userId,
-    title: payload.title,
-    prompt: payload.prompt,
-    genre: payload.genre,
-    style: payload.style,
-  };
-
+  const payload = parseTaskPayload(task.prompt);
   const logs = parseLogs(task.logs);
   const tempDir = path.join(tmpdir(), `gameforge-agent-${task.id}`);
 
   try {
-    await setTask(task.id, logs, {
-      status: "analyzing",
-      progress: 10,
+    await updateTask(task.id, logs, {
+      status: "planning",
+      currentStep: "plan",
+      progress: 5,
       startedAt: new Date(),
-    }, "Analyzing game request.");
-
-    const llm = new OpenAICompatibleClient();
-    let bundle: GeneratedGameBundle | null = null;
-    let feedback = "";
-
-    for (let attempt = 0; attempt <= maxFixAttempts; attempt += 1) {
-      const fixing = attempt > 0;
-      await setTask(task.id, logs, {
-        status: fixing ? "fixing" : "generating",
-        progress: fixing ? 45 + attempt * 10 : 25,
-        retryCount: attempt,
-      }, fixing ? `Regenerating files after validation failure, attempt ${attempt}.` : "Generating static game files.");
-
-      bundle = await generateBundle(llm, input, feedback);
-      for (const log of bundle.logs) {
-        logs.push(log);
-      }
-
-      await writeTempFiles(tempDir, bundle);
-      await setTask(task.id, logs, {
-        status: "checking",
-        progress: 60 + attempt * 10,
-      }, "Running safety and syntax checks.");
-
-      const check = await checkGeneratedFiles(bundle.files);
-      if (check.ok) {
-        logs.push("Validation passed.");
-        break;
-      }
-
-      feedback = check.errors.join("\n");
-      logs.push(`Validation failed: ${feedback}`);
-
-      if (attempt === maxFixAttempts) {
-        throw new Error(feedback);
-      }
-    }
-
-    if (!bundle) {
-      throw new Error("Generator did not produce files.");
-    }
-
-    await setTask(task.id, logs, {
-      progress: 82,
-    }, "Packaging game bundle into storage.");
-
-    const slug = slugify(input.title);
-    const baseKey = `games/generated/${task.id}-${slug}`;
-    let bundleUrl = "";
-    let manifestUrl = "";
-
-    for (const file of bundle.files) {
-      const normalizedPath = normalizeGeneratedPath(file.path);
-      const stored = await storageService.putObject({
-        key: `${baseKey}/${normalizedPath}`,
-        content: file.content,
-      });
-      if (normalizedPath === "index.html") {
-        bundleUrl = stored.url;
-      }
-      if (normalizedPath === "manifest.json") {
-        manifestUrl = stored.url;
-      }
-    }
-
-    if (!bundleUrl || !manifestUrl) {
-      throw new Error("Bundle or manifest URL was not created.");
-    }
-
-    await setTask(task.id, logs, {
-      progress: 90,
-    }, "Creating draft game record.");
-
-    const game = await prisma.game.create({
-      data: {
-        creatorId: input.userId,
-        title: input.title,
-        description: bundle.description,
-        prompt: input.prompt,
-        genre: input.genre,
-        style: input.style,
-        status: "draft",
-        sourceType: "generated",
-        tags: "[]",
-        bundleUrl,
-        manifestUrl,
-      },
-    });
-
-    const version = await prisma.gameVersion.create({
-      data: {
-        gameId: game.id,
-        version: 1,
-        title: game.title,
-        prompt: game.prompt,
-        bundleUrl,
-        manifestUrl,
-        sourceType: "generated",
-        notes: "Initial agent-generated version.",
-      },
-    });
-
-    await prisma.game.update({
-      where: { id: game.id },
-      data: { currentVersionId: version.id },
-    });
-
-    await setTask(task.id, logs, {
-      status: "success",
-      progress: 100,
-      gameId: game.id,
-      bundleUrl,
-      manifestUrl,
-      finishedAt: new Date(),
       errorMessage: null,
-    }, "Generation succeeded. Draft game is ready for preview.");
+    }, "LangGraph task started.");
+
+    const graph = createAgentGraph();
+    await graph.invoke({
+      taskId: task.id,
+      userId: task.userId,
+      payload,
+      tempDir,
+      logs: [],
+    });
   } catch (error) {
-    await setTask(task.id, logs, {
+    const nextLogs = await getTaskLogs(task.id);
+    await updateTask(task.id, nextLogs, {
       status: "failed",
+      currentStep: "markFailed",
       progress: 100,
       errorMessage: error instanceof Error ? error.message : "Generation failed.",
       finishedAt: new Date(),
-    }, "Generation failed.");
+    }, "LangGraph task failed.");
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
+}
+
+function createAgentGraph() {
+  return new StateGraph(AgentState)
+    .addNode("plan", planNode)
+    .addNode("generateFiles", generateFilesNode)
+    .addNode("loadExistingVersion", loadExistingVersionNode)
+    .addNode("writeTempFiles", writeTempFilesNode)
+    .addNode("safetyCheck", safetyCheckNode)
+    .addNode("sandboxTest", sandboxTestNode)
+    .addNode("fixFiles", fixFilesNode)
+    .addNode("packageBundle", packageBundleNode)
+    .addNode("markFailed", markFailedNode)
+    .addEdge(START, "plan")
+    .addConditionalEdges("plan", (state) => (state.payload.taskType === "edit" ? "loadExistingVersion" : "generateFiles"))
+    .addEdge("loadExistingVersion", "generateFiles")
+    .addEdge("generateFiles", "writeTempFiles")
+    .addEdge("writeTempFiles", "safetyCheck")
+    .addConditionalEdges("safetyCheck", routeAfterSafetyCheck)
+    .addConditionalEdges("sandboxTest", routeAfterSandboxTest)
+    .addEdge("fixFiles", "writeTempFiles")
+    .addEdge("packageBundle", END)
+    .addEdge("markFailed", END)
+    .compile();
+}
+
+async function planNode(state: AgentGraphState) {
+  const input: AgentGameInput = {
+    taskId: state.taskId,
+    userId: state.userId,
+    title: state.payload.title,
+    prompt: state.payload.instruction || state.payload.prompt,
+    genre: state.payload.genre,
+    style: state.payload.style,
+    taskType: state.payload.taskType ?? "create",
+    gameId: state.payload.gameId,
+    versionId: state.payload.versionId,
+  };
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "planning",
+    currentStep: "plan",
+    progress: 10,
+  }, `Planning ${input.taskType} request.`);
+
+  return { input };
+}
+
+async function loadExistingVersionNode(state: AgentGraphState) {
+  if (!state.payload.gameId) {
+    return { errors: ["Edit task requires gameId."], failed: true };
+  }
+
+  const game = await prisma.game.findUnique({
+    where: { id: state.payload.gameId },
+    select: {
+      id: true,
+      creatorId: true,
+      title: true,
+      description: true,
+      prompt: true,
+      genre: true,
+      style: true,
+      bundleUrl: true,
+      manifestUrl: true,
+    },
+  });
+
+  if (!game || game.creatorId !== state.userId || !game.bundleUrl) {
+    return { errors: ["Existing game version could not be loaded."], failed: true };
+  }
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "planning",
+    currentStep: "loadExistingVersion",
+    progress: 18,
+    gameId: game.id,
+  }, "Loading existing bundle for edit task.");
+
+  const files = await readStoredBundleFiles(game.bundleUrl);
+  const input: AgentGameInput = {
+    ...(state.input as AgentGameInput),
+    title: game.title,
+    prompt: `${game.prompt ?? game.description}\n\nModification request: ${state.payload.instruction ?? state.payload.prompt}`,
+    genre: game.genre,
+    style: game.style,
+    existingFiles: files,
+    gameId: game.id,
+  };
+
+  return { files, input, gameId: game.id };
+}
+
+async function generateFilesNode(state: AgentGraphState) {
+  const input = state.input;
+  if (!input) {
+    return { errors: ["Agent input is missing."], failed: true };
+  }
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "generating",
+    currentStep: "generateFiles",
+    progress: input.taskType === "edit" ? 30 : 25,
+  }, input.taskType === "edit" ? "Applying edit instruction with LangGraph." : "Generating static game files with LangGraph.");
+
+  let bundle: GeneratedGameBundle;
+  try {
+    bundle = await generateBundle(new OpenAICompatibleClient(), input, state.errors.join("\n"));
+  } catch (error) {
+    await updateTask(
+      state.taskId,
+      await getTaskLogs(state.taskId),
+      {},
+      `LLM generation failed: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+    throw error;
+  }
+  const taskLogs = await getTaskLogs(state.taskId);
+  for (const log of bundle.logs) {
+    taskLogs.push(log);
+  }
+  await updateTask(state.taskId, taskLogs, {}, "Generated file set received.");
+  return {
+    files: bundle.files,
+    description: bundle.description,
+    logs: bundle.logs,
+  };
+}
+
+async function writeTempFilesNode(state: AgentGraphState) {
+  await writeTempFiles(state.tempDir, {
+    description: state.description,
+    files: state.files,
+    logs: [],
+  });
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    currentStep: "writeTempFiles",
+    progress: 45,
+  }, "Wrote generated files to temporary workspace.");
+
+  return {};
+}
+
+async function safetyCheckNode(state: AgentGraphState) {
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "checking",
+    currentStep: "safetyCheck",
+    progress: 58,
+    attemptCount: state.attempt,
+  }, "Running safety checks.");
+
+  const result = await checkGeneratedFiles(state.files);
+  if (!result.ok) {
+    await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, `Safety check failed: ${result.errors.join("; ")}`);
+    return { errors: result.errors };
+  }
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Safety check passed.");
+  return { errors: [] };
+}
+
+async function sandboxTestNode(state: AgentGraphState) {
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "testing",
+    currentStep: "sandboxTest",
+    progress: 70,
+  }, "Running local sandbox checks.");
+
+  const result = await sandboxService.test(state.files);
+  if (!result.ok) {
+    await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, `Sandbox test failed: ${result.errors.join("; ")}`);
+    return { errors: result.errors };
+  }
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Sandbox test passed.");
+  return { errors: [] };
+}
+
+async function fixFilesNode(state: AgentGraphState) {
+  const input = state.input;
+  if (!input) {
+    return { failed: true, errors: ["Cannot fix files without input."] };
+  }
+
+  const nextAttempt = state.attempt + 1;
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "fixing",
+    currentStep: "fixFiles",
+    progress: 72 + nextAttempt * 5,
+    attemptCount: nextAttempt,
+    retryCount: nextAttempt,
+  }, `Attempting automatic fix ${nextAttempt}/${maxAttempts}.`);
+
+  let bundle: GeneratedGameBundle;
+  const llm = new OpenAICompatibleClient();
+  if (llm.isConfigured()) {
+    try {
+      bundle = await llm.fixGame(input, state.files, state.errors);
+    } catch (error) {
+      if (!allowTemplateFallback()) {
+        throw error;
+      }
+      bundle = {
+        ...generateTemplateBundle(input, state.errors.join("\n")),
+        logs: [
+          `LLM fix failed: ${error instanceof Error ? error.message : "unknown error"}`,
+          "Using controlled template fallback for fix.",
+        ],
+      };
+    }
+  } else {
+    bundle = {
+      ...generateTemplateBundle(input, state.errors.join("\n")),
+      logs: [
+        "OPENAI_API_KEY is not configured in the running process.",
+        "Using controlled template fallback for fix.",
+      ],
+    };
+  }
+
+  const taskLogs = await getTaskLogs(state.taskId);
+  for (const log of bundle.logs) {
+    taskLogs.push(log);
+  }
+  await updateTask(state.taskId, taskLogs, {}, "Fix file set received.");
+
+  return {
+    attempt: nextAttempt,
+    files: bundle.files,
+    description: bundle.description,
+    logs: bundle.logs,
+    errors: [],
+  };
+}
+
+async function packageBundleNode(state: AgentGraphState) {
+  const input = state.input;
+  if (!input) {
+    throw new Error("Cannot package without input.");
+  }
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "packaging",
+    currentStep: "packageBundle",
+    progress: 86,
+  }, "Packaging bundle into StorageService.");
+
+  const slug = slugify(input.title);
+  const baseKey = `games/generated/${state.taskId}-${slug}`;
+  let bundleUrl = "";
+  let manifestUrl = "";
+
+  for (const file of state.files) {
+    const normalizedPath = normalizeGeneratedPath(file.path);
+    const stored = await storageService.putObject({
+      key: `${baseKey}/${normalizedPath}`,
+      content: file.content,
+    });
+    if (normalizedPath === "index.html") bundleUrl = stored.url;
+    if (normalizedPath === "manifest.json") manifestUrl = stored.url;
+  }
+
+  if (!bundleUrl || !manifestUrl) {
+    throw new Error("Bundle or manifest URL was not created.");
+  }
+
+  const result = input.taskType === "edit" && input.gameId
+    ? await packageEditedVersion(state, input, bundleUrl, manifestUrl)
+    : await packageCreatedGame(state, input, bundleUrl, manifestUrl);
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "success",
+    currentStep: "success",
+    progress: 100,
+    gameId: result.gameId,
+    versionId: result.versionId,
+    bundleUrl,
+    manifestUrl,
+    errorMessage: null,
+    finishedAt: new Date(),
+  }, input.taskType === "edit" ? "Edit succeeded. New version is ready for preview." : "Generation succeeded. Draft game is ready for preview.");
+
+  return {
+    bundleUrl,
+    manifestUrl,
+    gameId: result.gameId,
+    versionId: result.versionId,
+  };
+}
+
+async function markFailedNode(state: AgentGraphState) {
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "failed",
+    currentStep: "markFailed",
+    progress: 100,
+    errorMessage: state.errors.join("\n") || "Generation failed.",
+    finishedAt: new Date(),
+  }, "Task failed after maximum automatic fixes.");
+
+  return {};
+}
+
+function routeAfterSafetyCheck(state: AgentGraphState) {
+  if (state.errors.length === 0) {
+    return "sandboxTest";
+  }
+
+  if (state.attempt < maxAttempts) {
+    return "fixFiles";
+  }
+
+  return "markFailed";
+}
+
+function routeAfterSandboxTest(state: AgentGraphState) {
+  if (state.errors.length === 0) {
+    return "packageBundle";
+  }
+
+  if (state.attempt < maxAttempts) {
+    return "fixFiles";
+  }
+
+  return "markFailed";
+}
+
+async function packageCreatedGame(
+  state: AgentGraphState,
+  input: AgentGameInput,
+  bundleUrl: string,
+  manifestUrl: string,
+) {
+  const game = await prisma.game.create({
+    data: {
+      creatorId: input.userId,
+      title: input.title,
+      description: state.description || `${input.title} generated from prompt.`,
+      prompt: input.prompt,
+      genre: input.genre,
+      style: input.style,
+      status: "draft",
+      sourceType: "generated",
+      tags: "[]",
+      bundleUrl,
+      manifestUrl,
+    },
+  });
+
+  const version = await prisma.gameVersion.create({
+    data: {
+      gameId: game.id,
+      version: 1,
+      title: game.title,
+      prompt: game.prompt,
+      bundleUrl,
+      manifestUrl,
+      sourceType: "generated",
+      notes: "Initial LangGraph-generated version.",
+    },
+  });
+
+  await prisma.game.update({
+    where: { id: game.id },
+    data: { currentVersionId: version.id },
+  });
+
+  return { gameId: game.id, versionId: version.id };
+}
+
+async function packageEditedVersion(
+  state: AgentGraphState,
+  input: AgentGameInput,
+  bundleUrl: string,
+  manifestUrl: string,
+) {
+  const existingCount = await prisma.gameVersion.count({
+    where: { gameId: input.gameId },
+  });
+  const version = await prisma.gameVersion.create({
+    data: {
+      gameId: input.gameId as string,
+      version: existingCount + 1,
+      title: input.title,
+      prompt: input.prompt,
+      bundleUrl,
+      manifestUrl,
+      sourceType: "generated",
+      notes: "LangGraph edit version.",
+    },
+  });
+
+  await prisma.game.update({
+    where: { id: input.gameId },
+    data: {
+      bundleUrl,
+      manifestUrl,
+      currentVersionId: version.id,
+      description: state.description || undefined,
+    },
+  });
+
+  return { gameId: input.gameId as string, versionId: version.id };
 }
 
 async function generateBundle(
@@ -181,6 +527,9 @@ async function generateBundle(
     try {
       return await llm.generateGame(input, feedback || undefined);
     } catch (error) {
+      if (!allowTemplateFallback()) {
+        throw error;
+      }
       return {
         ...generateTemplateBundle(input, feedback || "LLM generation failed; using template fallback."),
         logs: [
@@ -191,7 +540,17 @@ async function generateBundle(
     }
   }
 
-  return generateTemplateBundle(input, feedback || undefined);
+  return {
+    ...generateTemplateBundle(input, feedback || undefined),
+    logs: [
+      "OPENAI_API_KEY is not configured in the running process.",
+      "Using controlled template fallback.",
+    ],
+  };
+}
+
+function allowTemplateFallback() {
+  return process.env.ALLOW_TEMPLATE_FALLBACK === "true" || !process.env.OPENAI_API_KEY;
 }
 
 async function writeTempFiles(tempDir: string, bundle: GeneratedGameBundle) {
@@ -209,7 +568,29 @@ async function writeTempFiles(tempDir: string, bundle: GeneratedGameBundle) {
   }
 }
 
-async function setTask(
+async function readStoredBundleFiles(bundleUrl: string): Promise<GeneratedGameFile[]> {
+  const marker = "/storage/";
+  const markerIndex = bundleUrl.indexOf(marker);
+  if (markerIndex < 0) {
+    throw new Error("Only local storage bundles can be edited in this milestone.");
+  }
+
+  const relativeEntry = bundleUrl.slice(markerIndex + marker.length);
+  const bundleDir = path.dirname(path.join(process.cwd(), "public", "storage", relativeEntry));
+  const fileNames = ["index.html", "main.js", "style.css", "manifest.json"];
+  const files: GeneratedGameFile[] = [];
+
+  for (const fileName of fileNames) {
+    files.push({
+      path: fileName,
+      content: await readFile(path.join(bundleDir, fileName), "utf8"),
+    });
+  }
+
+  return files;
+}
+
+async function updateTask(
   taskId: string,
   logs: string[],
   data: Parameters<typeof prisma.generationTask.update>[0]["data"],
@@ -222,9 +603,17 @@ async function setTask(
     where: { id: taskId },
     data: {
       ...data,
-      logs: JSON.stringify(logs.slice(-200)),
+      logs: JSON.stringify(logs.slice(-300)),
     },
   });
+}
+
+async function getTaskLogs(taskId: string) {
+  const task = await prisma.generationTask.findUnique({
+    where: { id: taskId },
+    select: { logs: true },
+  });
+  return parseLogs(task?.logs ?? "[]");
 }
 
 function parseLogs(value: string) {
@@ -236,19 +625,18 @@ function parseLogs(value: string) {
   }
 }
 
-function parseTaskPrompt(value: string) {
+function parseTaskPayload(value: string): TaskPayload {
   try {
-    const parsed = JSON.parse(value) as {
-      title?: string;
-      prompt?: string;
-      genre?: string;
-      style?: string;
-    };
+    const parsed = JSON.parse(value) as Partial<TaskPayload>;
     return {
       title: parsed.title || "Untitled Game",
-      prompt: parsed.prompt || value,
+      prompt: parsed.prompt || parsed.instruction || value,
       genre: parsed.genre || "dodge",
       style: parsed.style || "pixel",
+      taskType: parsed.taskType === "edit" ? "edit" : "create",
+      gameId: parsed.gameId,
+      versionId: parsed.versionId,
+      instruction: parsed.instruction,
     };
   } catch {
     return {
@@ -256,6 +644,7 @@ function parseTaskPrompt(value: string) {
       prompt: value,
       genre: "dodge",
       style: "pixel",
+      taskType: "create",
     };
   }
 }

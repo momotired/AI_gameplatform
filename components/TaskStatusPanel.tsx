@@ -10,10 +10,13 @@ type Task = {
   gameId: string | null;
   status: string;
   progress: number;
+  currentStep: string | null;
+  attemptCount: number;
   logs: string[];
   errorMessage: string | null;
   bundleUrl: string | null;
   manifestUrl: string | null;
+  versionId: string | null;
   game: { id: string; title: string; status: string } | null;
   request?: {
     title?: string;
@@ -27,15 +30,43 @@ type TaskStatusPanelProps = {
   initialTask: Task;
 };
 
-const activeStatuses = new Set(["pending", "analyzing", "generating", "checking", "fixing"]);
+const activeStatuses = new Set(["pending", "planning", "generating", "checking", "testing", "fixing", "packaging"]);
 
 export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
   const [task, setTask] = useState(initialTask);
   const [busy, setBusy] = useState(false);
+  const [usePolling, setUsePolling] = useState(false);
 
   useEffect(() => {
     if (!activeStatuses.has(task.status)) {
       return;
+    }
+
+    if (typeof EventSource !== "undefined" && !usePolling) {
+      const events = new EventSource(`/api/tasks/${task.id}/events`);
+      events.onmessage = (event) => {
+        if (!event.data) {
+          return;
+        }
+
+        const data = parseEventData(event.data);
+        if (!data) {
+          return;
+        }
+
+        setTask({
+          ...data.task,
+          logs: parseLogs(data.task.logs),
+        });
+        if (data.task.status === "success" || data.task.status === "failed") {
+          events.close();
+        }
+      };
+      events.onerror = () => {
+        events.close();
+        setUsePolling(true);
+      };
+      return () => events.close();
     }
 
     const interval = window.setInterval(async () => {
@@ -48,7 +79,7 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
     }, 1500);
 
     return () => window.clearInterval(interval);
-  }, [task.id, task.status]);
+  }, [task.id, task.status, usePolling]);
 
   async function retry() {
     setBusy(true);
@@ -72,7 +103,7 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           <div>
             <h1 className="text-3xl font-black text-slate-950">{task.request?.title ?? "Generation Task"}</h1>
             <p className="mt-2 text-sm text-slate-600">
-              {task.request?.genre ?? "game"} · {task.request?.style ?? "style"}
+              {task.request?.genre ?? "game"} · {task.request?.style ?? "style"} · {task.currentStep ?? "queued"}
             </p>
           </div>
           <StatusBadge status={task.status} />
@@ -91,6 +122,21 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
         {task.errorMessage ? (
           <div className="mt-5 rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700">{task.errorMessage}</div>
         ) : null}
+
+        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+          <div className="rounded-md bg-slate-50 p-3">
+            <div className="font-semibold text-slate-500">Step</div>
+            <div className="mt-1 text-slate-950">{task.currentStep ?? "queued"}</div>
+          </div>
+          <div className="rounded-md bg-slate-50 p-3">
+            <div className="font-semibold text-slate-500">Attempts</div>
+            <div className="mt-1 text-slate-950">{task.attemptCount}</div>
+          </div>
+          <div className="rounded-md bg-slate-50 p-3">
+            <div className="font-semibold text-slate-500">Version</div>
+            <div className="mt-1 text-slate-950">{task.versionId ? "Created" : "Pending"}</div>
+          </div>
+        </div>
 
         <div className="mt-5 flex flex-wrap gap-3">
           {task.status === "success" && task.gameId ? (
@@ -118,4 +164,22 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
       </section>
     </div>
   );
+}
+
+function parseEventData(value: string) {
+  try {
+    const parsed = JSON.parse(value) as { task?: Omit<Task, "logs"> & { logs: string } };
+    return parsed.task ? { task: parsed.task } : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseLogs(value: string) {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
 }

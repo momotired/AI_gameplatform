@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { LinkButton } from "@/components/Button";
 import { GameFrame } from "@/components/GameFrame";
+import { ModifyGameForm } from "@/components/ModifyGameForm";
 import { PageContainer } from "@/components/PageContainer";
 import { PreviewActions } from "@/components/PreviewActions";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -107,6 +108,8 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
               <p className="mt-1 leading-6">{game.prompt}</p>
             </div>
           ) : null}
+
+          <ModifyGameForm gameId={game.id} />
         </div>
 
         <GameFrame src={game.bundleUrl} title={`${game.title} preview`} />

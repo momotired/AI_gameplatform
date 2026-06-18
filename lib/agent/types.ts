@@ -5,6 +5,10 @@ export type AgentGameInput = {
   prompt: string;
   genre: string;
   style: string;
+  taskType?: "create" | "edit";
+  gameId?: string;
+  versionId?: string;
+  existingFiles?: GeneratedGameFile[];
 };
 
 export type GeneratedGameFile = {
@@ -21,4 +25,15 @@ export type GeneratedGameBundle = {
 export type CheckResult = {
   ok: boolean;
   errors: string[];
+};
+
+export type TaskPayload = {
+  title: string;
+  prompt: string;
+  genre: string;
+  style: string;
+  taskType?: "create" | "edit";
+  gameId?: string;
+  versionId?: string;
+  instruction?: string;
 };

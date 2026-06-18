@@ -27,10 +27,13 @@ export default async function TaskPage({ params }: TaskPageProps) {
       prompt: true,
       status: true,
       progress: true,
+      currentStep: true,
       logs: true,
       errorMessage: true,
+      attemptCount: true,
       bundleUrl: true,
       manifestUrl: true,
+      versionId: true,
       game: {
         select: {
           id: true,

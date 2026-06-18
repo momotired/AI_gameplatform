@@ -45,7 +45,9 @@ export async function POST(_request: Request, context: RouteContext) {
     data: {
       status: "pending",
       progress: 0,
+      currentStep: "queued",
       errorMessage: null,
+      attemptCount: 0,
       retryCount: 0,
       startedAt: null,
       finishedAt: null,

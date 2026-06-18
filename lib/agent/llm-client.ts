@@ -1,4 +1,4 @@
-import type { AgentGameInput, GeneratedGameBundle } from "@/lib/agent/types";
+import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile } from "@/lib/agent/types";
 
 type ChatMessage = {
   role: "system" | "user";
@@ -9,6 +9,7 @@ export class OpenAICompatibleClient {
   private readonly baseUrl = process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1";
   private readonly apiKey = process.env.OPENAI_API_KEY ?? "";
   private readonly model = process.env.OPENAI_MODEL ?? "gpt-4.1-mini";
+  private readonly timeoutMs = Number(process.env.OPENAI_TIMEOUT_MS ?? "180000");
 
   isConfigured() {
     return Boolean(this.apiKey);
@@ -44,6 +45,7 @@ export class OpenAICompatibleClient {
             "manifest.json must include title, genre, style, entry, description",
           ],
           feedback,
+          existingFiles: input.existingFiles,
           responseShape: {
             description: "string",
             files: [{ path: "index.html", content: "file content" }],
@@ -54,6 +56,7 @@ export class OpenAICompatibleClient {
 
     const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
+      signal: AbortSignal.timeout(this.timeoutMs),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.apiKey}`,
@@ -85,5 +88,24 @@ export class OpenAICompatibleClient {
       files: Array.isArray(parsed.files) ? parsed.files : [],
       logs: ["Generated files with OpenAI-compatible LLM."],
     };
+  }
+
+  async fixGame(
+    input: AgentGameInput,
+    files: GeneratedGameFile[],
+    errors: string[],
+  ): Promise<GeneratedGameBundle> {
+    return this.generateGame(
+      {
+        ...input,
+        existingFiles: files,
+        prompt: [
+          input.prompt,
+          "Fix the provided files. Return the full corrected file list only.",
+          errors.join("\n"),
+        ].join("\n\n"),
+      },
+      errors.join("\n"),
+    );
   }
 }

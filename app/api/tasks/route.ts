@@ -41,6 +41,8 @@ export async function POST(request: Request) {
       prompt: JSON.stringify({ title, prompt, genre, style }),
       status: "pending",
       progress: 0,
+      currentStep: "queued",
+      taskType: "create",
       logs: JSON.stringify([`${new Date().toISOString()} Task created.`]),
     },
     select: {
