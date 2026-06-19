@@ -133,7 +133,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
           <ModifyGameForm gameId={game.id} />
         </div>
 
-        <GameFrame src={game.bundleUrl} title={`${game.title} preview`} aspectRatio={aspectRatio} />
+        <GameFrame src={game.bundleUrl} title={`${game.title} preview`} aspectRatio={aspectRatio} showRuntimeLogs />
       </section>
     </PageContainer>
   );

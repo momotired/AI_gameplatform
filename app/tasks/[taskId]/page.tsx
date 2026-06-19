@@ -3,6 +3,7 @@ import { PageContainer } from "@/components/PageContainer";
 import { TaskStatusPanel } from "@/components/TaskStatusPanel";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { parseTaskLogs } from "@/lib/task-logs";
 
 type TaskPageProps = {
   params: Promise<{ taskId: string }>;
@@ -100,34 +101,26 @@ export default async function TaskPage({ params }: TaskPageProps) {
       <TaskStatusPanel
         initialTask={{
           ...task,
-          logs: parseLogs(task.logs),
+          logs: parseTaskLogs(task.logs),
           request: parsePrompt(task.prompt),
-          report: buildReport(parseLogs(task.logs)),
+          report: buildReport(parseTaskLogs(task.logs)),
         }}
       />
     </PageContainer>
   );
 }
 
-function buildReport(logs: string[]) {
+function buildReport(logs: Array<{ message: string; data?: unknown }>) {
   return {
     safetyCheck: findLast(logs, "Safety check"),
     sandboxTest: findLast(logs, "Sandbox test"),
     llm: findLast(logs, "Generated files with OpenAI-compatible LLM") ?? findLast(logs, "template fallback"),
+    runtime: findLast(logs, "RuntimeReport"),
   };
 }
 
-function findLast(logs: string[], text: string) {
-  return [...logs].reverse().find((log) => log.toLowerCase().includes(text.toLowerCase())) ?? null;
-}
-
-function parseLogs(value: string) {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
+function findLast(logs: Array<{ message: string }>, text: string) {
+  return [...logs].reverse().find((log) => log.message.toLowerCase().includes(text.toLowerCase()))?.message ?? null;
 }
 
 function parsePrompt(value: string) {

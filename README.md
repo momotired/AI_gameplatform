@@ -301,7 +301,7 @@ Create 输入创意
 → generateFiles / loadExistingVersion
 → 写入临时目录
 → safetyCheck
-→ sandboxTest
+→ browser runtime probe / sandboxTest
 → 失败则最多自动修复 2 次
 → 通过后复制被 manifest 绑定的素材到 bundle/assets 并写入 StorageService
 → 创建 draft Game 或新 GameVersion
@@ -350,6 +350,17 @@ Agent 输入中的素材结构包含 `assetId`、`url`、`filename`、`type`、`
 
 打包阶段会校验 `sourceAssetId` 属于当前任务、`path` 位于 `assets/` 下、文件类型在白名单内，然后通过 `StorageService.getObject()` 读取上传素材并复制到游戏 bundle 的 `assets/` 目录。
 
+生成游戏还必须发送运行时生命周期事件：
+
+```js
+window.parent.postMessage({ type: "GAME_BOOT" }, "*")
+window.parent.postMessage({ type: "GAME_READY" }, "*")
+window.parent.postMessage({ type: "GAME_LOOP_STARTED" }, "*")
+window.parent.postMessage({ type: "GAME_FIRST_RENDER" }, "*")
+```
+
+Preview 页面会监听 iframe `postMessage` 并显示这些 runtime events，便于排查黑屏、未启动 game loop 或首帧未渲染的问题。
+
 ## 实时进度机制
 
 任务状态写入 `GenerationTask`：
@@ -372,6 +383,20 @@ GET /api/tasks/[taskId]/events
 ```
 
 浏览器不支持 SSE 或连接中断时，页面仍保留轮询刷新。
+
+`GenerationTask.logs` 使用结构化事件：
+
+```ts
+{
+  timestamp: string
+  level: "info" | "warn" | "error"
+  stage: string
+  message: string
+  data?: unknown
+}
+```
+
+任务详情页会展示 Agent 步骤日志、检查结果、runtime console、失败请求、缺失 lifecycle events 和截图证据。
 
 ## 自我修正与安全检查
 
@@ -397,17 +422,23 @@ GET /api/tasks/[taskId]/events
 - 外部 script
 - `iframe`
 - `window.top`
-- `parent`
+
+`window.parent.postMessage` 仅允许用于发送 `GAME_*` 生命周期事件，不允许传递登录态、token 或访问父页面 DOM。
 
 如果检查失败，错误会写入任务日志并反馈给 LangGraph 的 `fixFiles` 节点，最多自动修复 2 次。超过次数后任务标记为 `failed`，错误写入 `GenerationTask.errorMessage`，用户可在任务页点击 Retry。
 
-## 沙箱测试机制
+## Browser Runtime Probe 与沙箱测试
 
 当前实现 `SandboxService` 抽象，并提供 `LocalSandboxService`：
 
 - 复用安全扫描。
 - 校验 HTML / manifest。
 - 使用 `node --check main.js` 做语法检查。
+- 使用 Playwright Chromium 打开临时目录里的 `index.html`。
+- 捕获 `console.log/warn/error`、`pageerror` 和资源加载失败。
+- 等待并校验 `GAME_BOOT`、`GAME_READY`、`GAME_LOOP_STARTED`、`GAME_FIRST_RENDER`。
+- 截图并采样 canvas / page 像素，识别黑屏、白屏和空白画面。
+- 输出 `RuntimeReport` 到任务日志；失败时把 console/pageerror/404/缺失事件/像素结果反馈给 fixer。
 
 已预留 `DockerSandboxService` 和 `E2BSandboxService` 类型，后续可以把临时目录检查迁移到 Docker / E2B。
 

@@ -46,6 +46,30 @@ export type GeneratedGameBundle = {
 export type CheckResult = {
   ok: boolean;
   errors: string[];
+  runtimeReport?: RuntimeReport;
+};
+
+export type RuntimeLogEntry = {
+  type: "log" | "warning" | "error" | "pageerror" | "requestfailed" | "event";
+  message: string;
+  url?: string;
+};
+
+export type RuntimeReport = {
+  ok: boolean;
+  events: string[];
+  console: RuntimeLogEntry[];
+  pageErrors: string[];
+  failedRequests: Array<{ url: string; failure: string }>;
+  missingEvents: string[];
+  screenshotPath?: string;
+  screenshotDataUrl?: string;
+  pixelSample: {
+    isBlank: boolean;
+    averageBrightness: number;
+    uniqueColors: number;
+  };
+  errors: string[];
 };
 
 export type TaskPayload = {

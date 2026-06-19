@@ -20,7 +20,6 @@ const forbiddenPatterns = [
   /<script[^>]+src=["']https?:\/\//i,
   /<iframe\b/i,
   /\bwindow\s*\.\s*top\b/,
-  /\bparent\b/,
 ];
 
 export async function checkGeneratedFiles(files: GeneratedGameFile[]): Promise<CheckResult> {

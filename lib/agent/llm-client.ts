@@ -45,6 +45,8 @@ export class OpenAICompatibleClient {
             "manifest.json must include title, genre, style, entry, description",
             "If using uploaded assets, reference only the provided ./assets/... relative paths in code and manifest.",
             "manifest.json asset bindings must use { role, path, sourceAssetId }.",
+            "main.js must emit runtime lifecycle events using window.parent.postMessage({ type: eventName }, '*') for GAME_BOOT, GAME_READY, GAME_LOOP_STARTED, and GAME_FIRST_RENDER.",
+            "GAME_FIRST_RENDER must be sent after drawing visible nonblank content to the canvas or page.",
           ],
           feedback,
           existingFiles: input.existingFiles,

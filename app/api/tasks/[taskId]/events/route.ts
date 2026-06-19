@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { parseTaskLogs } from "@/lib/task-logs";
 
 type RouteContext = {
   params: Promise<{ taskId: string }>;
@@ -97,8 +98,8 @@ export async function GET(_request: Request, context: RouteContext) {
           break;
         }
 
-        const logs = parseLogs(nextTask.logs);
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ task: { ...nextTask, report: buildReport(logs) } })}\n\n`));
+        const logs = parseTaskLogs(nextTask.logs);
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ task: { ...nextTask, logs, report: buildReport(logs) } })}\n\n`));
 
         if (nextTask.status === "success" || nextTask.status === "failed") {
           break;
@@ -121,23 +122,15 @@ export async function GET(_request: Request, context: RouteContext) {
   });
 }
 
-function parseLogs(value: string) {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-function buildReport(logs: string[]) {
+function buildReport(logs: Array<{ message: string }>) {
   return {
     safetyCheck: findLast(logs, "Safety check"),
     sandboxTest: findLast(logs, "Sandbox test"),
     llm: findLast(logs, "Generated files with OpenAI-compatible LLM") ?? findLast(logs, "template fallback"),
+    runtime: findLast(logs, "RuntimeReport"),
   };
 }
 
-function findLast(logs: string[], text: string) {
-  return [...logs].reverse().find((log) => log.toLowerCase().includes(text.toLowerCase())) ?? null;
+function findLast(logs: Array<{ message: string }>, text: string) {
+  return [...logs].reverse().find((log) => log.message.toLowerCase().includes(text.toLowerCase()))?.message ?? null;
 }

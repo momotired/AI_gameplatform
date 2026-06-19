@@ -9,15 +9,17 @@ type GameFrameProps = {
   src?: string | null;
   title: string;
   aspectRatio?: number | null;
+  showRuntimeLogs?: boolean;
 };
 
 type FrameMode = "landscape" | "portrait";
 
-export function GameFrame({ src, title, aspectRatio }: GameFrameProps) {
+export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: GameFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const initialRatio = clampRatio(aspectRatio ?? 16 / 9);
   const [mode, setMode] = useState<FrameMode>(initialRatio < 1 ? "portrait" : "landscape");
   const [ratio, setRatio] = useState(initialRatio);
+  const [runtimeLogs, setRuntimeLogs] = useState<Array<{ time: string; type: string; message: string }>>([]);
 
   useEffect(() => {
     function updateFromViewport() {
@@ -32,6 +34,26 @@ export function GameFrame({ src, title, aspectRatio }: GameFrameProps) {
     window.addEventListener("resize", updateFromViewport);
     return () => window.removeEventListener("resize", updateFromViewport);
   }, [aspectRatio]);
+
+  useEffect(() => {
+    function handleMessage(event: MessageEvent) {
+      const data = event.data as { type?: string; event?: string; name?: string; message?: string; data?: unknown } | undefined;
+      const eventName = data?.event ?? data?.name ?? data?.type;
+      if (!eventName || (!eventName.startsWith("GAME_") && eventName !== "GAME_LOG")) {
+        return;
+      }
+      setRuntimeLogs((logs) => [
+        ...logs.slice(-49),
+        {
+          time: new Date().toLocaleTimeString(),
+          type: eventName,
+          message: data?.message ?? (typeof data?.data === "undefined" ? "" : JSON.stringify(data.data).slice(0, 300)),
+        },
+      ]);
+    }
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, []);
 
   const frameStyle = useMemo(() => {
     const maxHeight = mode === "portrait" ? "min(82vh, 900px)" : "min(76vh, 760px)";
@@ -111,6 +133,18 @@ export function GameFrame({ src, title, aspectRatio }: GameFrameProps) {
           />
         </div>
       </div>
+      {showRuntimeLogs ? (
+        <div className="mt-3 rounded-md border border-slate-700 bg-black p-3 font-mono text-xs leading-5 text-cyan-100">
+          <div className="mb-2 font-sans text-sm font-bold text-white">Runtime events</div>
+          <div className="max-h-40 overflow-auto">
+            {runtimeLogs.length > 0 ? runtimeLogs.map((log, index) => (
+              <div key={`${log.time}-${log.type}-${index}`}>
+                <span className="text-slate-500">{log.time}</span> <span className="text-emerald-300">{log.type}</span> {log.message}
+              </div>
+            )) : "Waiting for iframe runtime events..."}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

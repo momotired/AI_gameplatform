@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { runGenerationTask } from "@/lib/agent";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { createTaskLog, parseTaskLogs } from "@/lib/task-logs";
 
 type RouteContext = {
   params: Promise<{ taskId: string }>;
@@ -37,8 +38,8 @@ export async function POST(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Only failed tasks can be retried." }, { status: 400 });
   }
 
-  const logs = parseLogs(task.logs);
-  logs.push(`${new Date().toISOString()} Retry requested.`);
+  const logs = parseTaskLogs(task.logs);
+  logs.push(createTaskLog("retry", "Retry requested."));
 
   await prisma.generationTask.update({
     where: { id: task.id },
@@ -58,13 +59,4 @@ export async function POST(_request: Request, context: RouteContext) {
   void runGenerationTask(task.id);
 
   return NextResponse.json({ success: true });
-}
-
-function parseLogs(value: string) {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
 }

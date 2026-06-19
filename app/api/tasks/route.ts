@@ -3,6 +3,7 @@ import { runGenerationTask } from "@/lib/agent";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { storageService } from "@/lib/storage";
+import { createTaskLog } from "@/lib/task-logs";
 import { classifyAssetType, safeStorageName } from "@/lib/utils";
 import { getStringField, genres, styles } from "@/lib/validations";
 
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
       progress: 0,
       currentStep: "queued",
       taskType: "create",
-      logs: JSON.stringify([`${new Date().toISOString()} Task created with ${body.files.length} uploaded asset(s).`]),
+      logs: JSON.stringify([createTaskLog("queued", `Task created with ${body.files.length} uploaded asset(s).`)]),
     },
     select: {
       id: true,
@@ -72,8 +73,8 @@ export async function POST(request: Request) {
         progress: 100,
         errorMessage: message,
         logs: JSON.stringify([
-          `${new Date().toISOString()} Task created with ${body.files.length} uploaded asset(s).`,
-          `${new Date().toISOString()} Asset upload failed: ${message}`,
+          createTaskLog("queued", `Task created with ${body.files.length} uploaded asset(s).`),
+          createTaskLog("uploadAssets", `Asset upload failed: ${message}`, "error"),
         ]),
         finishedAt: new Date(),
       },

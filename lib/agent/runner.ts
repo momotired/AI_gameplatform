@@ -5,11 +5,12 @@ import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { checkGeneratedFiles, normalizeGeneratedPath } from "@/lib/agent/checker";
 import { OpenAICompatibleClient } from "@/lib/agent/llm-client";
 import { generateTemplateBundle } from "@/lib/agent/template-agent";
-import type { AgentAssetMetadata, AgentGameInput, GeneratedGameBundle, GeneratedGameFile, TaskPayload } from "@/lib/agent/types";
+import type { AgentAssetMetadata, AgentGameInput, GeneratedGameBundle, GeneratedGameFile, RuntimeReport, TaskPayload } from "@/lib/agent/types";
 import { analyzeTaskAssets } from "@/lib/assets";
 import { prisma } from "@/lib/db";
 import { sandboxService } from "@/lib/sandbox";
 import { storageService } from "@/lib/storage";
+import { createTaskLog, inferLogLevel, parseTaskLogs, type TaskLogEntry } from "@/lib/task-logs";
 import { safeStorageName } from "@/lib/utils";
 
 const maxAttempts = 2;
@@ -30,7 +31,7 @@ const AgentState = Annotation.Root({
     value: (_left, right) => right,
     default: () => "",
   }),
-  logs: Annotation<string[]>({
+  logs: Annotation<TaskLogEntry[]>({
     value: (left, right) => [...left, ...right],
     default: () => [],
   }),
@@ -325,7 +326,7 @@ async function generateFilesNode(state: AgentGraphState) {
   }
   const taskLogs = await getTaskLogs(state.taskId);
   for (const log of bundle.logs) {
-    taskLogs.push(log);
+    taskLogs.push(createLogEntry("info", "generateFiles", log));
   }
   await updateTask(state.taskId, taskLogs, {}, "Generated file set received.");
   return {
@@ -375,13 +376,23 @@ async function sandboxTestNode(state: AgentGraphState) {
     progress: 70,
   }, "Running local sandbox checks.");
 
-  const result = await sandboxService.test(state.files);
+  const result = await sandboxService.test(state.files, state.tempDir);
+  if (result.runtimeReport) {
+    await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "RuntimeReport", {
+      runtimeReport: summarizeRuntimeReport(result.runtimeReport),
+    });
+  }
   if (!result.ok) {
     await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, `Sandbox test failed: ${result.errors.join("; ")}`);
-    return { errors: result.errors };
+    return {
+      errors: [
+        ...result.errors,
+        result.runtimeReport ? `RuntimeReport JSON: ${JSON.stringify(summarizeRuntimeReport(result.runtimeReport))}` : "",
+      ].filter(Boolean),
+    };
   }
 
-  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Sandbox test passed: LocalSandboxService completed static runtime checks.");
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {}, "Sandbox test passed: LocalSandboxService completed static and browser runtime checks.");
   return { errors: [] };
 }
 
@@ -429,7 +440,7 @@ async function fixFilesNode(state: AgentGraphState) {
 
   const taskLogs = await getTaskLogs(state.taskId);
   for (const log of bundle.logs) {
-    taskLogs.push(log);
+    taskLogs.push(createLogEntry(inferLogLevel(log), "fixFiles", log));
   }
   await updateTask(state.taskId, taskLogs, {}, "Fix file set received.");
 
@@ -482,7 +493,7 @@ async function packageBundleNode(state: AgentGraphState) {
   if (assetCopyLogs.length > 0) {
     const taskLogs = await getTaskLogs(state.taskId);
     for (const log of assetCopyLogs) {
-      taskLogs.push(log);
+      taskLogs.push(createLogEntry("info", "packageBundle", log));
     }
     await updateTask(state.taskId, taskLogs, {}, "Copied bound uploaded assets into game bundle.");
   }
@@ -807,12 +818,13 @@ function keyFromStorageUrl(url?: string | null) {
 
 async function updateTask(
   taskId: string,
-  logs: string[],
+  logs: TaskLogEntry[],
   data: Parameters<typeof prisma.generationTask.update>[0]["data"],
   log?: string,
+  logData?: unknown,
 ) {
   if (log) {
-    logs.push(`${new Date().toISOString()} ${log}`);
+    logs.push(createTaskLog(typeof data.currentStep === "string" ? data.currentStep : "agent", log, inferLogLevel(log), logData));
   }
   await prisma.generationTask.update({
     where: { id: taskId },
@@ -832,12 +844,25 @@ async function getTaskLogs(taskId: string) {
 }
 
 function parseLogs(value: string) {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
+  return parseTaskLogs(value);
+}
+
+function createLogEntry(level: TaskLogEntry["level"], stage: string, message: string, data?: unknown): TaskLogEntry {
+  return createTaskLog(stage, message, level, data);
+}
+
+function summarizeRuntimeReport(report: RuntimeReport) {
+  return {
+    ok: report.ok,
+    events: report.events,
+    console: report.console.slice(-20),
+    pageErrors: report.pageErrors,
+    failedRequests: report.failedRequests,
+    missingEvents: report.missingEvents,
+    pixelSample: report.pixelSample,
+    screenshotDataUrl: report.screenshotDataUrl?.slice(0, 240_000),
+    errors: report.errors,
+  };
 }
 
 function parseJsonArray(value?: string | null) {
