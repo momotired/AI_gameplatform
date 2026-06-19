@@ -141,8 +141,24 @@ model Asset {
   filename  String?
   mimeType  String?
   size      Int?
+  status    String   @default("uploaded")
   metadata  String   @default("{}")
+  analysis  AssetAnalysis?
   createdAt DateTime @default(now())
+}
+
+model AssetAnalysis {
+  id        String   @id @default(cuid())
+  assetId   String   @unique
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  kind      String
+  summary   String
+  tags      String   @default("[]")
+  metadata  String   @default("{}")
+  semantic  String   @default("{}")
+  rawOutput String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model GameLike {

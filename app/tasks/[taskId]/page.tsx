@@ -48,6 +48,15 @@ export default async function TaskPage({ params }: TaskPageProps) {
           filename: true,
           mimeType: true,
           size: true,
+          status: true,
+          analysis: {
+            select: {
+              summary: true,
+              tags: true,
+              metadata: true,
+              semantic: true,
+            },
+          },
         },
         orderBy: { createdAt: "asc" },
       },

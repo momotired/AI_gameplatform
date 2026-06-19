@@ -5,10 +5,12 @@ import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { checkGeneratedFiles, normalizeGeneratedPath } from "@/lib/agent/checker";
 import { OpenAICompatibleClient } from "@/lib/agent/llm-client";
 import { generateTemplateBundle } from "@/lib/agent/template-agent";
-import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile, TaskPayload } from "@/lib/agent/types";
+import type { AgentAssetMetadata, AgentGameInput, GeneratedGameBundle, GeneratedGameFile, TaskPayload } from "@/lib/agent/types";
+import { analyzeTaskAssets } from "@/lib/assets";
 import { prisma } from "@/lib/db";
 import { sandboxService } from "@/lib/sandbox";
 import { storageService } from "@/lib/storage";
+import { safeStorageName } from "@/lib/utils";
 
 const maxAttempts = 2;
 
@@ -118,6 +120,7 @@ export async function runGenerationTask(taskId: string) {
 function createAgentGraph() {
   return new StateGraph(AgentState)
     .addNode("plan", planNode)
+    .addNode("analyzeAssets", analyzeAssetsNode)
     .addNode("generateFiles", generateFilesNode)
     .addNode("loadExistingVersion", loadExistingVersionNode)
     .addNode("writeTempFiles", writeTempFilesNode)
@@ -127,7 +130,8 @@ function createAgentGraph() {
     .addNode("packageBundle", packageBundleNode)
     .addNode("markFailed", markFailedNode)
     .addEdge(START, "plan")
-    .addConditionalEdges("plan", (state) => (state.payload.taskType === "edit" ? "loadExistingVersion" : "generateFiles"))
+    .addEdge("plan", "analyzeAssets")
+    .addConditionalEdges("analyzeAssets", (state) => (state.payload.taskType === "edit" ? "loadExistingVersion" : "generateFiles"))
     .addEdge("loadExistingVersion", "generateFiles")
     .addEdge("generateFiles", "writeTempFiles")
     .addEdge("writeTempFiles", "safetyCheck")
@@ -140,18 +144,7 @@ function createAgentGraph() {
 }
 
 async function planNode(state: AgentGraphState) {
-  const assets = await prisma.asset.findMany({
-    where: { taskId: state.taskId },
-    select: {
-      id: true,
-      filename: true,
-      mimeType: true,
-      size: true,
-      type: true,
-      url: true,
-    },
-    orderBy: { createdAt: "asc" },
-  });
+  const assets = await getTaskAssetsForAgent(state.taskId);
 
   const input: AgentGameInput = {
     taskId: state.taskId,
@@ -173,6 +166,90 @@ async function planNode(state: AgentGraphState) {
   }, `Planning ${input.taskType} request with ${assets.length} uploaded asset(s).`);
 
   return { input };
+}
+
+async function analyzeAssetsNode(state: AgentGraphState) {
+  const existingInput = state.input;
+  if (!existingInput) {
+    return { errors: ["Agent input is missing."], failed: true };
+  }
+
+  const assetCount = await prisma.asset.count({ where: { taskId: state.taskId } });
+  if (assetCount === 0) {
+    return { input: existingInput };
+  }
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    status: "planning",
+    currentStep: "analyzeAssets",
+    progress: 16,
+  }, `Analyzing ${assetCount} uploaded asset(s).`);
+
+  await analyzeTaskAssets(state.taskId);
+  const assets = await getTaskAssetsForAgent(state.taskId);
+
+  await updateTask(state.taskId, await getTaskLogs(state.taskId), {
+    currentStep: "analyzeAssets",
+    progress: 22,
+  }, `Asset analysis completed for ${assets.length} asset(s).`);
+
+  return {
+    input: {
+      ...existingInput,
+      assets,
+    },
+  };
+}
+
+async function getTaskAssetsForAgent(taskId: string): Promise<AgentAssetMetadata[]> {
+  const assets = await prisma.asset.findMany({
+    where: { taskId },
+    select: {
+      id: true,
+      filename: true,
+      mimeType: true,
+      size: true,
+      type: true,
+      url: true,
+      storageKey: true,
+      storageProvider: true,
+      status: true,
+      analysis: {
+        select: {
+          summary: true,
+          tags: true,
+          metadata: true,
+          semantic: true,
+        },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return assets.map((asset) => {
+    const possibleUsage = possibleUsageFromAnalysis(asset.analysis?.semantic);
+    return {
+      id: asset.id,
+      filename: asset.filename,
+      mimeType: asset.mimeType,
+      size: asset.size,
+      type: asset.type,
+      url: asset.url,
+      storageKey: asset.storageKey,
+      storageProvider: asset.storageProvider,
+      status: asset.status,
+      bundlePath: bundlePathForAsset(asset.id, asset.filename, asset.mimeType, asset.type),
+      analysis: asset.analysis
+        ? {
+            summary: asset.analysis.summary,
+            tags: parseJsonArray(asset.analysis.tags),
+            metadata: parseJsonObject(asset.analysis.metadata),
+            semantic: parseJsonObject(asset.analysis.semantic),
+            possibleUsage,
+          }
+        : null,
+    };
+  });
 }
 
 async function loadExistingVersionNode(state: AgentGraphState) {
@@ -399,6 +476,15 @@ async function packageBundleNode(state: AgentGraphState) {
       manifestUrl = stored.url;
       manifestKey = stored.key;
     }
+  }
+
+  const assetCopyLogs = await copyBoundAssetsToBundle(state.files, input.assets ?? [], baseKey);
+  if (assetCopyLogs.length > 0) {
+    const taskLogs = await getTaskLogs(state.taskId);
+    for (const log of assetCopyLogs) {
+      taskLogs.push(log);
+    }
+    await updateTask(state.taskId, taskLogs, {}, "Copied bound uploaded assets into game bundle.");
   }
 
   if (!bundleUrl || !manifestUrl || !bundleKey || !manifestKey) {
@@ -644,6 +730,73 @@ async function readStoredBundleFiles(bundleKey?: string | null, bundleUrl?: stri
   return files;
 }
 
+async function copyBoundAssetsToBundle(files: GeneratedGameFile[], assets: AgentAssetMetadata[], baseKey: string) {
+  const manifestFile = files.find((file) => normalizeGeneratedPath(file.path) === "manifest.json");
+  if (!manifestFile) {
+    return [];
+  }
+
+  const bindings = parseManifestAssetBindings(manifestFile.content);
+  if (bindings.length === 0) {
+    return [];
+  }
+
+  const logs: string[] = [];
+  const assetMap = new Map(assets.map((asset) => [asset.id, asset]));
+
+  for (const binding of bindings) {
+    const sourceAssetId = typeof binding.sourceAssetId === "string" ? binding.sourceAssetId : "";
+    const assetPath = typeof binding.path === "string" ? binding.path : "";
+    const normalizedPath = normalizeGeneratedPath(assetPath);
+    const asset = assetMap.get(sourceAssetId);
+
+    if (!asset) {
+      throw new Error(`Manifest references an unknown asset: ${sourceAssetId}`);
+    }
+    if (!normalizedPath.startsWith("assets/") || assetPath.includes("..") || path.isAbsolute(assetPath)) {
+      throw new Error(`Manifest asset path is not allowed: ${assetPath}`);
+    }
+    if (!asset.storageKey) {
+      throw new Error(`Asset ${sourceAssetId} does not have a storage key.`);
+    }
+    if (!isBundleCopyAllowed(asset)) {
+      throw new Error(`Asset ${sourceAssetId} type is not allowed in game bundle.`);
+    }
+
+    const content = await storageService.getObject(asset.storageKey);
+    await storageService.putObject({
+      key: `${baseKey}/${normalizedPath}`,
+      content,
+      contentType: asset.mimeType ?? undefined,
+    });
+    logs.push(`Copied uploaded asset ${asset.filename ?? asset.id} to ${normalizedPath}.`);
+  }
+
+  return logs;
+}
+
+function parseManifestAssetBindings(content: string) {
+  try {
+    const parsed = JSON.parse(content) as { assets?: unknown };
+    if (!Array.isArray(parsed.assets)) {
+      return [];
+    }
+    return parsed.assets.filter((value): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value)));
+  } catch {
+    return [];
+  }
+}
+
+function isBundleCopyAllowed(asset: AgentAssetMetadata) {
+  const mimeType = asset.mimeType ?? "";
+  return (
+    mimeType.startsWith("image/") ||
+    mimeType.startsWith("audio/") ||
+    mimeType.startsWith("video/") ||
+    /\.(png|jpe?g|gif|webp|svg|mp3|wav|ogg|m4a|mp4|webm)$/i.test(asset.filename ?? "")
+  );
+}
+
 function keyFromStorageUrl(url?: string | null) {
   const marker = "/storage/";
   if (!url?.includes(marker)) {
@@ -685,6 +838,56 @@ function parseLogs(value: string) {
   } catch {
     return [];
   }
+}
+
+function parseJsonArray(value?: string | null) {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseJsonObject(value?: string | null): Record<string, unknown> {
+  if (!value) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function possibleUsageFromAnalysis(semantic?: string | null) {
+  const parsed = parseJsonObject(semantic);
+  const possibleUsage = parsed.possibleUsage;
+  return Array.isArray(possibleUsage) ? possibleUsage.map(String) : [];
+}
+
+function bundlePathForAsset(assetId: string, filename: string | null, mimeType: string | null, type: string) {
+  if (!isRuntimeAssetType(type, mimeType, filename)) {
+    return null;
+  }
+  return `assets/${assetId}-${safeStorageName(filename ?? `asset.${extensionForMimeType(mimeType)}`)}`;
+}
+
+function isRuntimeAssetType(type: string, mimeType: string | null, filename: string | null) {
+  if (type === "image" || type === "audio" || type === "video") {
+    return true;
+  }
+  return /\.(png|jpe?g|gif|webp|svg|mp3|wav|ogg|m4a|mp4|webm)$/i.test(filename ?? "") || Boolean(mimeType?.match(/^(image|audio|video)\//));
+}
+
+function extensionForMimeType(mimeType: string | null) {
+  if (!mimeType) return "bin";
+  const subtype = mimeType.split("/")[1]?.split(";")[0];
+  return subtype || "bin";
 }
 
 function parseTaskPayload(value: string): TaskPayload {

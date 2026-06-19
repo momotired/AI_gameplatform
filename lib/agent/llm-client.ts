@@ -43,12 +43,14 @@ export class OpenAICompatibleClient {
             "main.js must pass node --check",
             "game must include keyboard controls, scoring or goal, Game Over, and Restart",
             "manifest.json must include title, genre, style, entry, description",
+            "If using uploaded assets, reference only the provided ./assets/... relative paths in code and manifest.",
+            "manifest.json asset bindings must use { role, path, sourceAssetId }.",
           ],
           feedback,
           existingFiles: input.existingFiles,
           uploadedAssets: input.assets ?? [],
           assetGuidance: input.assets?.length
-            ? "Use uploaded asset metadata as creative context. Do not fetch asset URLs from the game runtime; mention relevant assets in manifest metadata only."
+            ? "Use uploaded asset analysis to choose player_sprite, enemy_sprite, collectible, background, background_music, sound_effect, or reference roles. Do not fetch asset URLs from the game runtime. Only use provided bundlePath values as ./assets/... relative paths."
             : undefined,
           responseShape: {
             description: "string",

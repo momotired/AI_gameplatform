@@ -64,7 +64,7 @@ export function CreateGameForm() {
         <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-sm text-slate-600">
-              Upload images, video, audio, zip files, or other references. Current Agent uses metadata as generation context.
+              Upload images, video, audio, zip files, or other references. Images, audio, and video are analyzed before generation.
             </div>
             <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm ring-1 ring-slate-300 transition hover:bg-slate-50">
               <FileUp size={16} />

@@ -45,6 +45,7 @@ export async function POST(request: Request) {
           mimeType: file.type || "application/octet-stream",
           size: file.size,
           type: classifyAssetType(file.type || "application/octet-stream", file.name),
+          status: "uploaded",
         })),
       }),
       status: "pending",
@@ -58,7 +59,27 @@ export async function POST(request: Request) {
     },
   });
 
-  const assets = await saveTaskAssets(task.id, user.id, body.files);
+  let assets: Awaited<ReturnType<typeof saveTaskAssets>>;
+  try {
+    assets = await saveTaskAssets(task.id, user.id, body.files);
+  } catch (error) {
+    const message = storageErrorMessage(error);
+    await prisma.generationTask.update({
+      where: { id: task.id },
+      data: {
+        status: "failed",
+        currentStep: "uploadAssets",
+        progress: 100,
+        errorMessage: message,
+        logs: JSON.stringify([
+          `${new Date().toISOString()} Task created with ${body.files.length} uploaded asset(s).`,
+          `${new Date().toISOString()} Asset upload failed: ${message}`,
+        ]),
+        finishedAt: new Date(),
+      },
+    });
+    return NextResponse.json({ error: message, task }, { status: 503 });
+  }
   if (assets.length > 0) {
     await prisma.generationTask.update({
       where: { id: task.id },
@@ -76,6 +97,9 @@ export async function POST(request: Request) {
             size: asset.size,
             type: asset.type,
             url: asset.url,
+            storageKey: asset.storageKey,
+            storageProvider: asset.storageProvider,
+            status: asset.status,
           })),
         }),
       },
@@ -139,6 +163,7 @@ async function saveTaskAssets(taskId: string, userId: string, files: File[]) {
         filename,
         mimeType,
         size: file.size,
+        status: "uploaded",
         metadata: JSON.stringify({
           source: "create-upload",
         }),
@@ -152,10 +177,19 @@ async function saveTaskAssets(taskId: string, userId: string, files: File[]) {
         url: true,
         storageKey: true,
         storageProvider: true,
+        status: true,
       },
     });
     assets.push(asset);
   }
 
   return assets;
+}
+
+function storageErrorMessage(error: unknown) {
+  const code = typeof error === "object" && error && "code" in error ? String((error as { code?: unknown }).code) : "";
+  if (code === "ECONNREFUSED") {
+    return "Object storage is unavailable. Start MinIO or update STORAGE_ENDPOINT in .env.";
+  }
+  return error instanceof Error ? `Failed to upload assets: ${error.message}` : "Failed to upload assets.";
 }

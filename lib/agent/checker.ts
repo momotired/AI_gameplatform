@@ -54,9 +54,32 @@ export async function checkGeneratedFiles(files: GeneratedGameFile[]): Promise<C
   const manifestContent = fileMap.get("manifest.json");
   if (manifestContent) {
     try {
-      const manifest = JSON.parse(manifestContent) as { entry?: string };
+      const manifest = JSON.parse(manifestContent) as { entry?: string; assets?: unknown };
       if (manifest.entry !== "index.html") {
         errors.push('manifest.json entry must be "index.html".');
+      }
+      if (Array.isArray(manifest.assets)) {
+        for (const asset of manifest.assets) {
+          if (!asset || typeof asset !== "object" || Array.isArray(asset)) {
+            errors.push("manifest.json assets must contain objects.");
+            continue;
+          }
+          const binding = asset as { path?: unknown; sourceAssetId?: unknown; role?: unknown };
+          if (
+            typeof binding.path !== "string" ||
+            binding.path.includes("..") ||
+            path.isAbsolute(binding.path) ||
+            !normalizeGeneratedPath(binding.path).startsWith("assets/")
+          ) {
+            errors.push("manifest.json asset path must be inside assets/.");
+          }
+          if (typeof binding.sourceAssetId !== "string" || !binding.sourceAssetId) {
+            errors.push("manifest.json asset binding requires sourceAssetId.");
+          }
+          if (typeof binding.role !== "string" || !binding.role) {
+            errors.push("manifest.json asset binding requires role.");
+          }
+        }
       }
     } catch {
       errors.push("manifest.json must be valid JSON.");

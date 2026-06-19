@@ -46,6 +46,13 @@ type TaskAsset = {
   filename: string | null;
   mimeType: string | null;
   size: number | null;
+  status?: string | null;
+  analysis?: {
+    summary: string;
+    tags: string;
+    metadata: string;
+    semantic: string;
+  } | null;
 };
 
 type TaskStatusPanelProps = {
@@ -212,9 +219,20 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
                 >
                   <span className="font-semibold">{asset.filename ?? asset.id}</span>
                   <span className="text-xs text-slate-500">
-                    {asset.type} · {asset.mimeType ?? "unknown"} · {asset.size ? formatBytes(asset.size) : "unknown size"}
+                    {asset.type} · {asset.status ?? "uploaded"} · {asset.mimeType ?? "unknown"} · {asset.size ? formatBytes(asset.size) : "unknown size"}
                   </span>
                   {asset.storageKey ? <span className="basis-full break-all text-xs text-slate-500">{asset.storageProvider ?? "local"}:{asset.storageKey}</span> : null}
+                  {asset.analysis ? (
+                    <span className="basis-full text-xs leading-5 text-slate-600">
+                      {asset.analysis.summary}
+                      {formatPossibleUsage(asset.analysis.semantic) ? (
+                        <span className="ml-1 font-semibold text-cyan-700">Suggested: {formatPossibleUsage(asset.analysis.semantic)}</span>
+                      ) : null}
+                      {formatTags(asset.analysis.tags) ? (
+                        <span className="ml-1 text-slate-500">Tags: {formatTags(asset.analysis.tags)}</span>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </a>
               ))}
             </div>
@@ -299,6 +317,24 @@ function formatBytes(value: number) {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function formatTags(value: string) {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String).slice(0, 6).join(", ") : "";
+  } catch {
+    return "";
+  }
+}
+
+function formatPossibleUsage(value: string) {
+  try {
+    const parsed = JSON.parse(value) as { possibleUsage?: unknown };
+    return Array.isArray(parsed.possibleUsage) ? parsed.possibleUsage.map(String).slice(0, 4).join(", ") : "";
+  } catch {
+    return "";
+  }
 }
 
 function parseLogs(value: string) {

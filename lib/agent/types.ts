@@ -19,6 +19,17 @@ export type AgentAssetMetadata = {
   size: number | null;
   type: string;
   url: string;
+  storageKey?: string | null;
+  storageProvider?: string | null;
+  status?: string | null;
+  bundlePath?: string | null;
+  analysis?: {
+    summary: string;
+    tags: string[];
+    metadata: Record<string, unknown>;
+    semantic: Record<string, unknown>;
+    possibleUsage: string[];
+  } | null;
 };
 
 export type GeneratedGameFile = {

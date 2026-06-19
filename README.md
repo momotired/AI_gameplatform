@@ -46,11 +46,13 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 ```bash
 npm install
 cp .env.example .env
-# Start local MinIO and create the gameforge bucket before seeding.
+docker compose up -d
 npx prisma migrate dev
 npm run seed
 npm run dev
 ```
+
+`docker compose up -d` 只启动本地开发依赖资源，目前是 MinIO 对象存储和 bucket 初始化；Next.js 主应用仍在宿主机通过 `npm run dev` 运行，方便开发热更新。
 
 打开：
 
@@ -74,16 +76,17 @@ SESSION_SECRET="development-session-secret-change-me"
 OPENAI_BASE_URL="https://api.openai.com/v1"
 OPENAI_API_KEY=""
 OPENAI_MODEL="gpt-4.1-mini"
+OPENAI_VISION_MODEL=""
 OPENAI_TIMEOUT_MS="180000"
 ALLOW_TEMPLATE_FALLBACK="false"
 STORAGE_PROVIDER="minio"
-STORAGE_ENDPOINT="http://localhost:9000"
+STORAGE_ENDPOINT="http://localhost:19000"
 STORAGE_REGION="us-east-1"
 STORAGE_BUCKET="gameforge"
 STORAGE_ACCESS_KEY_ID="minioadmin"
 STORAGE_SECRET_ACCESS_KEY="minioadmin"
 STORAGE_FORCE_PATH_STYLE="true"
-STORAGE_PUBLIC_BASE_URL="http://localhost:9000/gameforge"
+STORAGE_PUBLIC_BASE_URL="http://localhost:19000/gameforge"
 STORAGE_LOCAL_ROOT="public/storage"
 ```
 
@@ -94,14 +97,15 @@ STORAGE_LOCAL_ROOT="public/storage"
 - `OPENAI_BASE_URL`：预留给后续 AI 调用，使用 OpenAI 兼容格式。
 - `OPENAI_API_KEY`：预留给后续 AI 调用，填写 OpenAI 或兼容服务的 API Key。
 - `OPENAI_MODEL`：OpenAI-compatible chat completions 模型名。
+- `OPENAI_VISION_MODEL`：可选视觉模型名，用于图片和视频关键帧语义分析；为空时使用本地 metadata fallback。
 - `OPENAI_TIMEOUT_MS`：模型请求超时时间，默认 180 秒。
 - `ALLOW_TEMPLATE_FALLBACK`：是否允许模型失败后使用内置模板兜底，默认 `false`。
 - `STORAGE_PROVIDER`：对象存储 adapter，默认 `minio`，也支持 `s3`、`oss`、`local`。
-- `STORAGE_ENDPOINT`：S3-compatible endpoint，本地 MinIO 默认 `http://localhost:9000`。
+- `STORAGE_ENDPOINT`：S3-compatible endpoint，本地 Docker Compose MinIO 默认 `http://localhost:19000`。
 - `STORAGE_BUCKET`：对象存储 bucket。
 - `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY`：对象存储访问凭据。
 - `STORAGE_FORCE_PATH_STYLE`：MinIO 通常使用 `true`。
-- `STORAGE_PUBLIC_BASE_URL`：对象公开访问 URL 前缀，本地 MinIO 默认 `http://localhost:9000/gameforge`，线上可替换为 CDN 域名。
+- `STORAGE_PUBLIC_BASE_URL`：对象公开访问 URL 前缀，本地 Docker Compose MinIO 默认 `http://localhost:19000/gameforge`，线上可替换为 CDN 域名。
 - `STORAGE_LOCAL_ROOT`：仅 `STORAGE_PROVIDER=local` 时使用，测试兜底目录。
 
 如果未配置 `OPENAI_API_KEY`，本地会使用受控模板生成器兜底，方便离线开发和验收。配置了 API key 时，默认不再静默兜底，避免模型失败时所有提示词都生成同一个默认游戏；如需离线演示可显式设置 `ALLOW_TEMPLATE_FALLBACK="true"`。
@@ -225,7 +229,7 @@ Seed 游戏：
 | Home 卡片信息 | cover、标题、简介、作者、tags、genre、style、publishedAt、playCount、sourceType |
 | 游戏详情页 | `/games/[gameId]` 展示元信息、玩法说明、manifest 摘要和 Play |
 | Play 动态加载证据 | Runtime Source 面板展示 DB 中的 `bundleUrl`、`manifestUrl`、`sourceType`、版本和 storage provider |
-| Create 多模态输入 | 表单支持文字创意和 image/video/audio/zip/other files 上传 |
+| Create 多模态输入 | 表单支持文字创意和 image/video/audio/zip/other files 上传，图片/音频/视频会生成 AssetAnalysis |
 | Task 报告页 | 展示 status、progress、currentStep、logs、error、gameId、versionId、bundleUrl、manifestUrl、sourceType、assets、检查结果和 attempts |
 | 生成结果闭环 | 成功后可 Preview、Publish、View Manifest，发布后 Home 可见，Play iframe 运行 |
 
@@ -242,7 +246,16 @@ Create 表单使用 `multipart/form-data` 提交：
 assets/tasks/<taskId>/<filename>
 ```
 
-每个文件会创建 `Asset` 记录，包含 `userId`、`taskId`、可选 `gameId`、`filename`、`mimeType`、`size`、`type`、`url`、`storageKey`、`storageProvider` 和 `metadata`。Agent 当前不会读取文件内容做多模态理解，只会把素材 metadata 作为创作上下文，并允许写入 manifest 描述。
+每个文件会创建 `Asset` 记录，包含 `userId`、`taskId`、可选 `gameId`、`filename`、`mimeType`、`size`、`type`、`url`、`storageKey`、`storageProvider`、`status` 和 `metadata`。
+
+任务运行时会生成 `AssetAnalysis`：
+
+- 图片：使用 `sharp` 提取尺寸、格式、透明度和主色；如果配置 `OPENAI_VISION_MODEL`，会额外调用视觉模型生成 summary、objects、style 和 possibleUsage。
+- 音频：使用 `ffprobe` 获取 duration、format、sampleRate、channels，并按时长判断 `background_music` 或 `sound_effect`。
+- 视频：使用 `ffprobe` 获取 duration、width、height、fps，并用 `ffmpeg` 抽取 3 到 5 张关键帧；关键帧上传到 StorageService 后复用图片分析，最后合成为视频摘要。
+- zip / other：保留基础 metadata fallback，不影响主流程。
+
+任务页会展示素材状态 `uploaded / analyzing / ready / failed`、分析摘要、tags 和建议用途。
 
 ## Asset / Storage 设计
 
@@ -283,13 +296,14 @@ lib/storage/index.ts
 ```text
 Create 输入创意
 → 创建 GenerationTask
+→ analyzeAssets 生成 AssetAnalysis
 → LangGraph plan
 → generateFiles / loadExistingVersion
 → 写入临时目录
 → safetyCheck
 → sandboxTest
 → 失败则最多自动修复 2 次
-→ 通过后写入 StorageService
+→ 通过后复制被 manifest 绑定的素材到 bundle/assets 并写入 StorageService
 → 创建 draft Game 或新 GameVersion
 → Preview
 → Publish
@@ -317,6 +331,24 @@ assets/*
 ```
 
 Agent 不会修改平台页面、后端 API、数据库 schema、配置文件、`.env`、`package.json` 或项目根目录业务代码。
+
+Agent 输入中的素材结构包含 `assetId`、`url`、`filename`、`type`、`bundlePath` 和 `analysis`。模型只能引用服务端提供的 `./assets/...` 相对路径，不能在游戏运行时 fetch 上传素材 URL。
+
+如果 Agent 使用素材，`manifest.json` 必须记录绑定关系：
+
+```json
+{
+  "assets": [
+    {
+      "role": "player_sprite",
+      "path": "assets/cat.png",
+      "sourceAssetId": "asset_123"
+    }
+  ]
+}
+```
+
+打包阶段会校验 `sourceAssetId` 属于当前任务、`path` 位于 `assets/` 下、文件类型在白名单内，然后通过 `StorageService.getObject()` 读取上传素材并复制到游戏 bundle 的 `assets/` 目录。
 
 ## 实时进度机制
 
@@ -350,6 +382,7 @@ GET /api/tasks/[taskId]/events
 - `index.html` 必须引用 `./style.css` 和 `./main.js`。
 - `main.js` 必须通过 `node --check`。
 - 文件路径必须位于允许列表内，防止 `../` 路径穿越。
+- `manifest.json.assets[]` 只能声明 bundle 内部 `assets/` 相对路径，并且必须包含 `role` 和 `sourceAssetId`。
 
 安全检查会拒绝以下能力：
 
@@ -406,16 +439,26 @@ games/generated/<taskId-slug>/style.css
 games/generated/<taskId-slug>/manifest.json
 ```
 
-本地推荐用 MinIO 模拟线上 OSS：
+本地推荐用 Docker Compose 启动 MinIO 模拟线上 OSS。Compose 只负责资源依赖，不打包或运行 Next.js 应用：
 
 ```bash
-docker run -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin \
-  -e MINIO_ROOT_PASSWORD=minioadmin \
-  quay.io/minio/minio server /data --console-address ":9001"
+docker compose up -d
 ```
 
-创建 `gameforge` bucket 并设置公开读后，`STORAGE_PROVIDER=minio` 即可让游戏包和素材通过 S3-compatible API 上传。业务层不依赖本地路径；读取旧 bundle、manifest、aspect ratio 都通过 `StorageService.getObject()` 完成。线上迁移时保持 key 结构不变，替换为真实 OSS endpoint、凭据和 CDN URL。
+`docker-compose.yml` 会启动：
+
+- `minio`：对象存储服务，API 端口 `19000`，控制台 `19001`。
+- `minio-init`：自动创建 `gameforge` bucket 并设置公开下载。
+
+本地账号：
+
+```text
+username: minioadmin
+password: minioadmin
+console: http://localhost:19001
+```
+
+启动后，`STORAGE_PROVIDER=minio` 即可让游戏包和素材通过 S3-compatible API 上传。业务层不依赖本地路径；读取旧 bundle、manifest、aspect ratio 都通过 `StorageService.getObject()` 完成。线上迁移时保持 key 结构不变，替换为真实 OSS endpoint、凭据和 CDN URL。
 
 ## 当前限制
 
@@ -465,7 +508,7 @@ sandbox="allow-scripts"
 - Generator：已新增 `lib/generator/` 抽象，当前 `TemplateGameGenerator` 只生成占位 bundle 和 manifest，后续可替换为 `AiAgentGameGenerator` 或 Multi-Agent 生成器。
 - GenerationTask：已预留任务状态、进度、日志、错误信息、失败重试次数、bundle/manifest URL、开始和结束时间字段。
 - GameVersion：已预留版本管理、重新生成、回滚和 Remix 能力，seed 数据会为每个 demo 游戏创建一条初始 version。
-- Asset：已实现 Create 上传入口和任务/游戏关联；当前只把素材 metadata 提供给 Agent，暂不做真实多模态内容理解。
+- Asset：已实现 Create 上传入口、任务/游戏关联和 AssetAnalysis；当前可做图片基础视觉分析、音频/视频元信息分析和视频关键帧摘要，后续可接更强 VLM / 音频理解模型。
 - Like/Favorite：已预留 `GameLike` 和 `GameFavorite` 数据模型，并提供登录保护的 API stub，当前不做完整前端交互。
 - Admin role：已预留 ADMIN 平台维护权限，当前不实现完整 `/admin` 后台。
 
@@ -477,7 +520,7 @@ sandbox="allow-scripts"
 
 ## 后续里程碑规划
 
-- 更强的多模态素材理解
+- 更强的多模态素材理解和素材编辑器
 - Docker / E2B 沙箱运行检查
 - 游戏版本切换和资源管理 UI
 - postMessage 分数上报与排行榜

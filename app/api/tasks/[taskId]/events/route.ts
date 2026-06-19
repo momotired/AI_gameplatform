@@ -60,6 +60,15 @@ export async function GET(_request: Request, context: RouteContext) {
                 filename: true,
                 mimeType: true,
                 size: true,
+                status: true,
+                analysis: {
+                  select: {
+                    summary: true,
+                    tags: true,
+                    metadata: true,
+                    semantic: true,
+                  },
+                },
               },
               orderBy: { createdAt: "asc" },
             },
