@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogIn, LogOut, Sparkles, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, LinkButton } from "@/components/Button";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { dictionaries, type Locale } from "@/lib/i18n-shared";
 import { cn } from "@/lib/utils";
 
 type User = {
@@ -14,18 +16,19 @@ type User = {
   role: "USER" | "ADMIN";
 };
 
-const publicNavLinks = [{ href: "/", label: "Home" }];
-const authedNavLinks = [
-  { href: "/create", label: "Create" },
-  { href: "/my-games", label: "My Games" },
-];
-
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [locale, setLocale] = useState<Locale>("en");
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const dictionary = dictionaries[locale].nav;
+  const publicNavLinks = [{ href: "/", label: dictionary.home }];
+  const authedNavLinks = [
+    { href: "/create", label: dictionary.create },
+    { href: "/my-games", label: dictionary.myGames },
+  ];
 
   useEffect(() => {
     let mounted = true;
@@ -33,9 +36,12 @@ export function Navbar() {
     async function loadUser() {
       try {
         const response = await fetch("/api/auth/me", { cache: "no-store" });
-        const data = (await response.json()) as { user: User | null };
+        const data = (await response.json()) as { user: User | null; locale?: Locale };
         if (mounted) {
           setUser(data.user);
+          if (data.locale === "zh" || data.locale === "en") {
+            setLocale(data.locale);
+          }
         }
       } finally {
         if (mounted) {
@@ -91,16 +97,17 @@ export function Navbar() {
         </nav>
 
         <div className="flex flex-wrap items-center gap-2">
+          <LanguageToggle locale={locale} label={dictionary.language} onLocaleChange={setLocale} />
           {loading ? (
             <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-500">
               <span className="size-2 rounded-full bg-slate-400" />
-              Checking session
+              {dictionary.checking}
             </span>
           ) : user ? (
             <>
               <span className="inline-flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
                 <span className="size-2 rounded-full bg-emerald-500" />
-                Signed in
+                {dictionary.signedIn}
               </span>
               <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
                 <UserRound size={16} />
@@ -108,21 +115,21 @@ export function Navbar() {
               </span>
               <Button variant="secondary" onClick={handleLogout} disabled={loggingOut}>
                 <LogOut size={16} />
-                {loggingOut ? "Logging out..." : "Logout"}
+                {loggingOut ? dictionary.loggingOut : dictionary.logout}
               </Button>
             </>
           ) : (
             <>
               <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-600">
                 <span className="size-2 rounded-full bg-slate-400" />
-                Guest
+                {dictionary.guest}
               </span>
               <LinkButton href="/login" variant="ghost">
                 <LogIn size={16} />
-                Login
+                {dictionary.login}
               </LinkButton>
               <LinkButton href="/register" variant="primary">
-                Register
+                {dictionary.register}
               </LinkButton>
             </>
           )}

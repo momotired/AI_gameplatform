@@ -7,8 +7,10 @@ GameForge AI 是一个 AI Native 静态 Web 小游戏平台。当前版本支持
 ```mermaid
 flowchart LR
   U[用户浏览器] --> NX[Next.js App Router]
+  U --> I18N[Locale Cookie en/zh]
   NX --> API[Route Handlers API]
   API --> DB[(SQLite + Prisma)]
+  API --> GH[GitHub OAuth]
   API --> AG[LangGraph Code Agent]
   AG --> LLM[OpenAI-compatible Model API]
   AG --> SB[Local Sandbox Check]
@@ -25,8 +27,10 @@ flowchart LR
 - `/create`：登录用户输入标题、prompt、类型、风格和上传素材，创建 `GenerationTask`。
 - `/tasks/[taskId]`：展示状态、进度、日志、检查结果、bundleUrl、manifestUrl、gameId、versionId，并提供 Preview / Publish / Retry。
 - `/preview/[gameId]`：作者或 ADMIN 预览 draft / published 游戏，支持发起修改任务。
-- `/play/[gameId]`：公开运行 published 游戏，根据数据库 `bundleUrl` 用 iframe 加载。
+- `/play/[gameId]`：公开运行 published 游戏，根据数据库 `bundleUrl` 用 iframe 加载；桌面端右侧固定游戏运行框架，左侧信息栏独立滚动；移动端上下排列。
 - `/games/[gameId]`：展示游戏元信息、玩法说明、manifest 摘要和 Play 入口。
+- 登录页：支持邮箱密码、GitHub OAuth、Google 登录占位。
+- Navbar：支持 `en` / `zh` 双向切换，主要页面文案从 locale cookie 读取。
 
 ## 3. 核心接口
 
@@ -35,7 +39,14 @@ flowchart LR
 - `POST /api/auth/register`：注册并写入 httpOnly session。
 - `POST /api/auth/login`：登录并写入 httpOnly session。
 - `POST /api/auth/logout`：清除 session。
-- `GET /api/auth/me`：返回当前用户和 `role`。
+- `GET /api/auth/me`：返回当前用户、`role` 和当前 locale。
+- `GET /api/auth/github`：发起 GitHub OAuth，写入 state cookie。
+- `GET /api/auth/github/callback`：校验 state，用 code 换 token，绑定或创建用户并写入 session。
+- `GET /api/auth/google`：Google 登录占位，返回登录页并提示暂未开发。
+
+国际化接口：
+
+- `POST /api/i18n/locale`：设置 `gameforge_locale` cookie，支持 `en` / `zh`。
 
 游戏接口：
 
@@ -59,11 +70,13 @@ flowchart LR
 主要模型位于 `prisma/schema.prisma`：
 
 - `User`：账号、密码哈希、昵称、`role USER/ADMIN`。
-- `OAuthAccount`：第三方登录账号预留。
+- `Session`：数据库 session，cookie 保存原始随机 token，数据库保存 SHA-256 token hash 和过期时间。
+- `OAuthAccount`：第三方登录账号绑定；当前 GitHub 已接入，Google 仍为占位。
 - `Game`：游戏主表，包含状态、作者、元信息、`bundleUrl`、`bundleKey`、`manifestUrl`、`manifestKey`、`storageProvider`、`sourceType`、`tags`、`currentVersionId`。
 - `GenerationTask`：生成任务，包含状态、进度、当前步骤、日志、错误、尝试次数、任务类型、产物 URL/key/provider、关联 game/version。
 - `GameVersion`：游戏版本，支持重新生成、修改和回滚预留。
-- `Asset`：上传素材，包含文件名、mimeType、size、url、storageKey、storageProvider、taskId/gameId。
+- `Asset`：上传素材，包含文件名、mimeType、size、url、storageKey、storageProvider、taskId/gameId 和分析状态。
+- `AssetAnalysis`：素材结构化分析结果，记录 summary、tags、metadata、semantic 和 rawOutput。
 - `GameLike` / `GameFavorite`：社区互动能力预留。
 
 ## 5. Agent 工作流
@@ -114,10 +127,14 @@ Agent 只允许输出 `index.html`、`main.js`、`style.css`、`manifest.json` �
 
 ## 7. 安全方案
 
-- 登录态使用 httpOnly cookie session，不暴露给前端脚本。
+- 登录态使用数据库 Session + httpOnly cookie，不暴露给前端脚本；退出登录删除当前 Session。
+- GitHub OAuth 使用 state cookie 做 CSRF 防护；如果 GitHub 用户没有公开邮箱，会读取 primary verified email。
+- Google OAuth 目前只有入口和占位 route，尚未进入真实授权。
+- 语言偏好使用 `gameforge_locale` cookie，仅保存 `en` / `zh`，不参与权限判断。
 - 权限模型使用 `USER` / `ADMIN`，普通用户只能管理自己的游戏，ADMIN 权限已预留。
 - draft 游戏仅作者或 ADMIN 可访问，published 游戏公开访问。
 - 游戏运行统一使用 `<iframe sandbox="allow-scripts">`，不传入 cookie、token 或 session。
+- `GameFrame` 使用虚拟视口和等比缩放保证游戏整页可见；桌面端右侧运行框架固定，左侧元信息独立滚动。
 - Agent 安全检查要求必备文件存在、manifest 可解析、HTML 引用本地脚本和样式、`main.js` 通过 `node --check`。
 - 禁止生成内容包含 `fetch`、`XMLHttpRequest`、`WebSocket`、`localStorage`、`sessionStorage`、`document.cookie`、`eval`、`new Function`、外部 script、iframe、`window.top`、`parent`。
 - 路径通过白名单和 normalize 防止 `../` 路径穿越。
@@ -125,8 +142,10 @@ Agent 只允许输出 `index.html`、`main.js`、`style.css`、`manifest.json` �
 
 ## 8. 已知问题
 
-- 当前沙箱测试主要是静态检查和 `node --check`，尚未接入 Docker / E2B 强隔离运行环境。
-- 上传图片、音频、视频目前只把 metadata 传给 Agent，尚未做真实多模态理解。
+- 当前沙箱测试已包含本地 Playwright runtime probe，但尚未接入 Docker / E2B 强隔离运行环境。
+- 上传图片、音频、视频已有基础 AssetAnalysis 和可选 VLM 接口；生产级视觉/音频/视频理解仍需加强。
+- Google OAuth 真实 provider 流程尚未实现，目前点击后返回登录页提示未开发。
+- 国际化当前覆盖主要平台页面，任务详情、游戏详情和运行页仍有部分英文文案。
 - ADMIN 后台、排行榜、评论、完整点赞收藏交互尚未实现。
 - SQLite 适合本地开发，生产环境应迁移到 PostgreSQL 或 MySQL。
 - MinIO bucket 和公开读策略需要本地或部署环境手动准备。

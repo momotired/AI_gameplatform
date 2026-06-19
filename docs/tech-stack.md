@@ -6,13 +6,15 @@
 - 语言：TypeScript。
 - UI：React、Tailwind CSS。
 - 组件：`components/` 下维护 `Navbar`、`GameFrame`、`GameCard`、任务状态面板、表单组件等。
-- 运行页：`/play/[gameId]` 和 `/preview/[gameId]` 通过 sandbox iframe 加载数据库中的 `bundleUrl`。
+- 运行页：`/play/[gameId]` 和 `/preview/[gameId]` 通过 sandbox iframe 加载数据库中的 `bundleUrl`；桌面端右侧游戏框架固定，左侧信息栏独立滚动。
+- 国际化：轻量字典 `lib/i18n-shared.ts` + `gameforge_locale` cookie，当前支持 `en` / `zh`。
 - 本地端口：`npm run dev` 默认运行在 `http://localhost:7300`。
 
 ## 2. 后端
 
 - API：Next.js Route Handlers，位于 `app/api/`。
-- 认证：bcryptjs 密码哈希 + httpOnly cookie session。
+- 认证：bcryptjs 密码哈希 + 数据库 Session + httpOnly cookie；cookie 保存原始随机 token，数据库保存 token hash。
+- OAuth：GitHub OAuth 已接入；Google 登录入口和 route 已占位但未接入真实授权。
 - 权限：`UserRole` 使用 `USER` / `ADMIN`；Player / Creator 是业务行为，不是互斥账号类型。
 - 主要服务：认证、游戏列表与详情、发布/取消发布、删除、playCount、任务创建、任务查询、任务事件流和重试。
 
@@ -36,12 +38,12 @@
 
 ```env
 STORAGE_PROVIDER="minio"
-STORAGE_ENDPOINT="http://localhost:9000"
+STORAGE_ENDPOINT="http://localhost:19000"
 STORAGE_BUCKET="gameforge"
 STORAGE_ACCESS_KEY_ID="minioadmin"
 STORAGE_SECRET_ACCESS_KEY="minioadmin"
 STORAGE_FORCE_PATH_STYLE="true"
-STORAGE_PUBLIC_BASE_URL="http://localhost:9000/gameforge"
+STORAGE_PUBLIC_BASE_URL="http://localhost:19000/gameforge"
 ```
 
 线上迁移时保持业务代码不变，只替换 endpoint、bucket、凭据和公开访问域名。
@@ -97,10 +99,12 @@ npm run start
 - S3-compatible 对象存储或云厂商 OSS。
 - 对象公开读域名或 CDN，用于 iframe 加载静态游戏。
 - OpenAI-compatible 模型服务配置。
+- GitHub OAuth App 配置，若需要测试 GitHub 登录。
 
 生产注意事项：
 
 - 替换 `SESSION_SECRET` 为强随机值。
 - 不提交 `.env` 和任何 API key。
+- 配置正确的 `APP_URL`、OAuth callback URL 和对象存储公开访问域名。
 - 为对象存储 bucket 配置最小权限和静态产物只读访问。
 - 生产数据库需执行 Prisma migration。

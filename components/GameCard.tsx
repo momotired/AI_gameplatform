@@ -2,14 +2,16 @@ import { CalendarDays, Gamepad2, Info, Play, Sparkles, UserRound } from "lucide-
 import { LinkButton } from "@/components/Button";
 import { GameCover } from "@/components/GameCover";
 import { StatusBadge } from "@/components/StatusBadge";
+import type { Dictionary } from "@/lib/i18n-shared";
 import type { PublicGame } from "@/lib/types";
 import { formatDate, parseJsonArray } from "@/lib/utils";
 
 type GameCardProps = {
   game: PublicGame;
+  dictionary: Dictionary["gameCard"];
 };
 
-export function GameCard({ game }: GameCardProps) {
+export function GameCard({ game, dictionary }: GameCardProps) {
   const tags = parseJsonArray(game.tags);
   const generated = game.sourceType === "generated";
 
@@ -20,7 +22,7 @@ export function GameCard({ game }: GameCardProps) {
         {generated ? (
           <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-cyan-400 px-2.5 py-1 text-xs font-black text-slate-950 shadow-sm">
             <Sparkles size={13} />
-            Created from prompt
+            {dictionary.createdFromPrompt}
           </div>
         ) : null}
       </div>
@@ -51,7 +53,7 @@ export function GameCard({ game }: GameCardProps) {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Gamepad2 size={16} />
-            {game.playCount} plays
+            {game.playCount} {dictionary.plays}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays size={16} />
@@ -62,11 +64,11 @@ export function GameCard({ game }: GameCardProps) {
         <div className="grid grid-cols-2 gap-2">
           <LinkButton href={`/games/${game.id}`} variant="secondary" className="w-full">
             <Info size={16} />
-            Details
+            {dictionary.details}
           </LinkButton>
           <LinkButton href={`/play/${game.id}`} className="w-full">
             <Play size={16} />
-            Play
+            {dictionary.play}
           </LinkButton>
         </div>
       </div>

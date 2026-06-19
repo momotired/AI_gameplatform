@@ -7,10 +7,12 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 ## 当前里程碑范围
 
 - 用户注册、登录、退出和登录状态保持
+- GitHub OAuth 登录；Google 登录入口已预留但暂未接入真实 OAuth
+- 平台主要页面支持中英文切换，语言通过 cookie 保存
 - 首页展示已发布游戏，支持轻量搜索和标签 / genre / style 筛选
 - 创作者可以上传和更换自己的游戏封面
 - 游戏详情页和 Play 运行页
-- Play 页面通过 iframe 加载静态小游戏
+- Play 页面通过固定右侧运行框架加载静态小游戏，左侧信息栏可独立滚动
 - Preview 页面通过 iframe 预览 draft / published 游戏
 - Create 页面支持文字创意和素材上传
 - GenerationTask 展示进度、日志、检查结果、产物地址和数据库记录
@@ -25,7 +27,9 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 ## 暂未实现
 
 - 复杂多 Agent 协作
-- 真正视觉/音频/视频模型理解上传素材
+- Google OAuth 真实授权流程
+- 完整站点所有细粒度文案国际化；当前覆盖主要导航、首页、登录、注册、创建和 My Games 标题
+- 生产级视觉/音频/视频模型理解上传素材；当前有 VLM 可选接口和 metadata fallback
 - WebSocket
 - 评论、完整点赞/收藏交互、排行榜、支付
 - 复杂游戏编辑器
@@ -39,7 +43,7 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 - Prisma
 - SQLite
 - bcryptjs
-- httpOnly cookie session
+- 数据库 Session + httpOnly cookie
 - 原生 HTML / CSS / JavaScript / Canvas 静态游戏
 
 ## 本地启动
@@ -74,6 +78,10 @@ npm run dev
 ```text
 DATABASE_URL="file:./dev.db"
 SESSION_SECRET="development-session-secret-change-me"
+APP_URL="http://localhost:7300"
+GITHUB_CLIENT_ID=""
+GITHUB_CLIENT_SECRET=""
+GITHUB_CALLBACK_URL="http://localhost:7300/api/auth/github/callback"
 OPENAI_BASE_URL="https://api.openai.com/v1"
 OPENAI_API_KEY=""
 OPENAI_MODEL="gpt-4.1-mini"
@@ -94,7 +102,9 @@ STORAGE_LOCAL_ROOT="public/storage"
 说明：
 
 - `DATABASE_URL`：SQLite 数据库地址。
-- `SESSION_SECRET`：session cookie 签名密钥，生产环境必须替换为强随机值。
+- `SESSION_SECRET`：兼容预留项；当前登录态使用数据库 Session + 随机 token hash，不依赖签名 userId cookie。
+- `APP_URL`：应用公开地址，用于 OAuth 和占位登录回跳。
+- `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_CALLBACK_URL`：GitHub OAuth 配置。
 - `OPENAI_BASE_URL`：预留给后续 AI 调用，使用 OpenAI 兼容格式。
 - `OPENAI_API_KEY`：预留给后续 AI 调用，填写 OpenAI 或兼容服务的 API Key。
 - `OPENAI_MODEL`：OpenAI-compatible chat completions 模型名。
@@ -182,7 +192,7 @@ Seed 游戏：
 - `/`：首页，展示平台 Hero 和所有 published 游戏，支持搜索和标签 / genre / style 筛选。
 - `/games/[gameId]`：游戏详情页，展示封面、元信息、标签、玩法说明、manifest 摘要和 Play 入口；作者或 ADMIN 可上传封面。
 - `/register`：注册新用户，注册成功后自动登录。
-- `/login`：登录已有用户。
+- `/login`：邮箱密码登录、GitHub OAuth 登录、Google 登录占位提示。
 - `/create`：受保护页面，未登录会跳转 `/login`，提交后创建生成任务。
 - `/tasks/[taskId]`：受保护页面，展示生成状态、进度、日志、失败原因、Retry 和成功后的 Preview 入口。
 - `/my-games`：受保护页面，展示当前用户创建的游戏，支持封面上传、发布、取消发布和删除自己的游戏。
@@ -197,6 +207,13 @@ Seed 游戏：
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
 - `GET /api/auth/me`
+- `GET /api/auth/github`
+- `GET /api/auth/github/callback`
+- `GET /api/auth/google`，占位接口，返回登录页并提示 Google 登录暂未开发
+
+国际化：
+
+- `POST /api/i18n/locale`：设置 `gameforge_locale` cookie，支持 `en` / `zh`
 
 游戏：
 
@@ -225,6 +242,9 @@ Seed 游戏：
 | 验收项 | 当前实现 |
 | --- | --- |
 | 注册 / 登录 / 退出 / session | httpOnly cookie session，Navbar 通过 `/api/auth/me` 展示状态 |
+| GitHub OAuth | 自定义 Auth 系统内接入 GitHub OAuth，复用数据库 Session 和 `OAuthAccount` |
+| Google OAuth | 前端入口和 `/api/auth/google` 占位已预留，点击后返回登录页提示未开发 |
+| 中英文切换 | Navbar 语言按钮可双向切换 en / zh，主要页面文案随 cookie 刷新 |
 | 受保护页面访问控制 | `/create`、`/my-games`、`/tasks/[taskId]`、`/preview/[gameId]` 登录保护 |
 | Home 至少 3 个 published 游戏 | seed 默认发布 `Space Dodge`、`Coin Collector`、`AI Neon Shooter` |
 | 至少 1 个来自 Create/Prompt | seed 保留 `sourceType=generated` 示例；真实 Create 成功后也会创建 `sourceType=generated` draft，发布后出现在首页 |
@@ -232,7 +252,7 @@ Seed 游戏：
 | Home 搜索筛选 | `/` 和 `GET /api/games` 支持 q、tag、genre、style 过滤 published 游戏 |
 | 游戏详情页 | `/games/[gameId]` 展示元信息、玩法说明、manifest 摘要和 Play |
 | 封面上传 | 作者或 ADMIN 可上传 16:9 封面，前端裁剪，后端校验、压缩并保存到 StorageService |
-| Play 动态加载证据 | Runtime Source 面板展示 DB 中的 `bundleUrl`、`manifestUrl`、`sourceType`、版本和 storage provider |
+| Play 动态加载证据 | Runtime Source 面板展示 DB 中的 `bundleUrl`、`manifestUrl`、`sourceType`、版本和 storage provider；右侧游戏框架固定，左侧信息独立滚动 |
 | Create 多模态输入 | 表单支持文字创意和 image/video/audio/zip/other files 上传，图片/音频/视频会生成 AssetAnalysis |
 | Task 报告页 | 展示 status、progress、currentStep、logs、error、gameId、versionId、bundleUrl、manifestUrl、sourceType、assets、检查结果和 attempts |
 | 生成结果闭环 | 成功后可 Preview、Publish、View Manifest，发布后 Home 可见，Play iframe 运行 |
@@ -554,11 +574,18 @@ sandbox="allow-scripts"
 
 游戏运行在 sandbox iframe 中，与主站登录态隔离。当前版本只允许加载静态游戏文件，不执行服务端代码，也不会把用户 token、cookie 或 session 信息传入 iframe。
 
+Play 和 Preview 页面使用统一的 `GameFrame`：
+
+- iframe 始终使用 `sandbox="allow-scripts"`。
+- 游戏文档在虚拟视口中完整排版，再按容器尺寸等比缩放，避免只显示局部画面。
+- 桌面端 Play / Preview 使用右侧固定运行框架，左侧信息栏独立滚动。
+- 移动端保持上下排列，避免固定高度影响小屏使用。
+
 ## 扩展预留设计
 
 当前阶段主线仍然是 Create → Task → Bundle → Preview → Publish → Home → Play 的闭环。以下能力只做浅预留，不影响当前 MVP 使用。
 
-- OAuth：已接入 GitHub 登录，并复用 `OAuthAccount`、数据库 Session 和现有权限系统；Google 等 provider 可继续按相同 provider 接口扩展。
+- OAuth：已接入 GitHub 登录，并复用 `OAuthAccount`、数据库 Session 和现有权限系统；Google 已有前端入口和占位 route，真实 provider 流程待后续接入。
 - StorageService：已新增对象存储抽象，默认使用 S3-compatible adapter 连接本地 MinIO；线上可切换为 S3、R2、OSS 等服务。
 - Generator：已新增 `lib/generator/` 抽象，当前 `TemplateGameGenerator` 只生成占位 bundle 和 manifest，后续可替换为 `AiAgentGameGenerator` 或 Multi-Agent 生成器。
 - GenerationTask：已预留任务状态、进度、日志、错误信息、失败重试次数、bundle/manifest URL、开始和结束时间字段。
@@ -610,7 +637,25 @@ OAuth 流程：
 6. 已绑定则直接登录；未绑定但邮箱已存在则绑定已有 `User`；邮箱不存在则创建新 `User`，默认 `role = USER`。
 7. 登录态复用 `createSession`，写入同一套数据库 Session 和 httpOnly cookie。
 
-后续接入 Google 等 provider 时，应继续复用 `OAuthAccount`、`createSession`、`/api/auth/me` 和 `lib/auth.ts` 的权限封装，避免把 auth service 写死为 password provider。
+Google 登录当前是产品占位：登录页显示 `Continue with Google`，点击 `GET /api/auth/google` 后回到 `/login?error=google_not_implemented` 并展示“Google 登录暂未开发”。后续接入 Google 等 provider 时，应继续复用 `OAuthAccount`、`createSession`、`/api/auth/me` 和 `lib/auth.ts` 的权限封装，避免把 auth service 写死为 password provider。
+
+## 中英文切换
+
+平台主要文案通过轻量 i18n 字典管理：
+
+- 共享字典：`lib/i18n-shared.ts`
+- 服务端 cookie 读取：`lib/i18n.ts`
+- 切换接口：`POST /api/i18n/locale`
+- 切换组件：`components/LanguageToggle.tsx`
+
+语言状态保存在 `gameforge_locale` cookie 中，支持：
+
+```text
+en
+zh
+```
+
+Navbar 的语言按钮可在中英文之间双向切换。当前已覆盖 Navbar、首页、登录、注册、Create、My Games 页面标题、首页筛选和游戏卡片主要操作文案；任务页、游戏详情页、Preview/Play 细节面板仍有部分英文文案，后续可以继续收敛到同一字典。
 
 ## 后续里程碑规划
 
