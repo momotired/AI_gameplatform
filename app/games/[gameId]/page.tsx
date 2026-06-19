@@ -5,7 +5,7 @@ import { GameCover } from "@/components/GameCover";
 import { PageContainer } from "@/components/PageContainer";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CoverUploadDialog } from "@/features/cover/CoverUploadDialog";
-import { canManageGame, getCurrentUser } from "@/lib/auth";
+import { canManageGame, canPreviewGame, getCurrentUser } from "@/lib/auth";
 import { storageService } from "@/lib/storage";
 import { formatDate, parseJsonArray } from "@/lib/utils";
 import { gameService } from "@/services/game-service";
@@ -35,7 +35,7 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
     notFound();
   }
 
-  if (game.status !== "published" && !canManageGame(user, game.creatorId)) {
+  if (!canPreviewGame(user, game)) {
     return (
       <PageContainer className="max-w-3xl">
         <div className="rounded-lg border border-slate-200 bg-white p-8 shadow-sm">

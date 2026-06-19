@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { compare, hash } from "bcryptjs";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -22,53 +22,28 @@ export async function verifyPassword(password: string, passwordHash: string) {
   return compare(password, passwordHash);
 }
 
-function getSessionSecret() {
-  return process.env.SESSION_SECRET ?? "development-session-secret-change-me";
+function createRawSessionToken() {
+  return randomBytes(32).toString("base64url");
 }
 
-function sign(value: string) {
-  return createHmac("sha256", getSessionSecret()).update(value).digest("base64url");
-}
-
-function createToken(userId: string) {
-  const payload = Buffer.from(JSON.stringify({ userId }), "utf8").toString("base64url");
-  return `${payload}.${sign(payload)}`;
-}
-
-function readToken(token?: string) {
-  if (!token) {
-    return null;
-  }
-
-  const [payload, signature] = token.split(".");
-  if (!payload || !signature) {
-    return null;
-  }
-
-  const expected = sign(payload);
-  const signatureBuffer = Buffer.from(signature);
-  const expectedBuffer = Buffer.from(expected);
-
-  if (
-    signatureBuffer.length !== expectedBuffer.length ||
-    !timingSafeEqual(signatureBuffer, expectedBuffer)
-  ) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
-      userId?: string;
-    };
-    return parsed.userId ?? null;
-  } catch {
-    return null;
-  }
+function hashSessionToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 export async function createSession(userId: string) {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, createToken(userId), {
+  const token = createRawSessionToken();
+  const expiresAt = new Date(Date.now() + SESSION_MAX_AGE * 1000);
+
+  await prisma.session.create({
+    data: {
+      userId,
+      tokenHash: hashSessionToken(token),
+      expiresAt,
+    },
+  });
+
+  cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -79,6 +54,14 @@ export async function createSession(userId: string) {
 
 export async function clearSession() {
   const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+
+  if (token) {
+    await prisma.session.deleteMany({
+      where: { tokenHash: hashSessionToken(token) },
+    });
+  }
+
   cookieStore.set(SESSION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
@@ -90,27 +73,49 @@ export async function clearSession() {
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
   const cookieStore = await cookies();
-  const userId = readToken(cookieStore.get(SESSION_COOKIE)?.value);
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
 
-  if (!userId) {
+  if (!token) {
     return null;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: hashSessionToken(token) },
     select: {
       id: true,
-      email: true,
-      nickname: true,
-      role: true,
+      expiresAt: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          nickname: true,
+          role: true,
+        },
+      },
     },
   });
 
-  return user;
+  if (!session) {
+    return null;
+  }
+
+  if (session.expiresAt <= new Date()) {
+    await prisma.session.deleteMany({ where: { id: session.id } });
+    return null;
+  }
+
+  return session.user;
 }
 
 export function canManageGame(user: SessionUser | null, creatorId: string) {
   return Boolean(user && (user.role === "ADMIN" || user.id === creatorId));
+}
+
+export function canPreviewGame(
+  user: SessionUser | null,
+  game: { creatorId: string; status: string },
+) {
+  return game.status === "published" || canManageGame(user, game.creatorId);
 }
 
 export async function requireUser() {

@@ -5,7 +5,7 @@ import { GameFrame } from "@/components/GameFrame";
 import { PageContainer } from "@/components/PageContainer";
 import { PlayCounter } from "@/components/PlayCounter";
 import { StatusBadge } from "@/components/StatusBadge";
-import { canManageGame, getCurrentUser } from "@/lib/auth";
+import { canPreviewGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getBundleAspectRatio } from "@/lib/game-runtime";
 
@@ -59,7 +59,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
     notFound();
   }
 
-  if (game.status !== "published" && !canManageGame(user, game.creatorId)) {
+  if (!canPreviewGame(user, game)) {
     return (
       <PageContainer className="max-w-3xl">
         <div className="rounded-lg border border-slate-200 bg-white p-8 shadow-sm">

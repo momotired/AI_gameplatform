@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { canManageGame, getCurrentUser } from "@/lib/auth";
+import { canManageGame, canPreviewGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { storageService } from "@/lib/storage";
 import { gameService } from "@/services/game-service";
@@ -18,7 +18,7 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Game not found." }, { status: 404 });
   }
 
-  if (game.status !== "published" && !canManageGame(user, game.creatorId)) {
+  if (!canPreviewGame(user, game)) {
     return NextResponse.json({ error: "This game is not published yet." }, { status: 403 });
   }
 

@@ -558,7 +558,7 @@ sandbox="allow-scripts"
 
 当前阶段主线仍然是 Create → Task → Bundle → Preview → Publish → Home → Play 的闭环。以下能力只做浅预留，不影响当前 MVP 使用。
 
-- OAuth：已新增 `OAuthAccount` 数据模型和 `lib/auth/providers/` 目录结构，暂未接入 Google / GitHub 登录。
+- OAuth：已接入 GitHub 登录，并复用 `OAuthAccount`、数据库 Session 和现有权限系统；Google 等 provider 可继续按相同 provider 接口扩展。
 - StorageService：已新增对象存储抽象，默认使用 S3-compatible adapter 连接本地 MinIO；线上可切换为 S3、R2、OSS 等服务。
 - Generator：已新增 `lib/generator/` 抽象，当前 `TemplateGameGenerator` 只生成占位 bundle 和 manifest，后续可替换为 `AiAgentGameGenerator` 或 Multi-Agent 生成器。
 - GenerationTask：已预留任务状态、进度、日志、错误信息、失败重试次数、bundle/manifest URL、开始和结束时间字段。
@@ -569,9 +569,48 @@ sandbox="allow-scripts"
 
 ## Session 说明
 
-应用使用签名 session token，并通过 httpOnly cookie 保存登录状态。
+应用使用数据库 Session 保存登录状态。登录或注册成功后，服务端生成随机 session token，原始 token 只写入 `httpOnly` cookie；数据库 `Session` 表只保存 token 的 SHA-256 hash、用户 ID 和过期时间。退出登录会删除当前数据库 Session 并清空 cookie。
 
-前端不会读取或存储 `passwordHash`。API 返回用户信息时只返回 `id`、`email`、`nickname`。
+前端不会读取或存储 `passwordHash`。API 返回用户信息时只返回 `id`、`email`、`nickname`、`role`。
+
+权限判断集中在 `lib/auth.ts`：
+
+- `getCurrentUser`：根据 cookie token hash 查找当前用户。
+- `requireUser`：用于必须登录的服务端流程。
+- `canManageGame`：作者或 ADMIN 可以管理游戏。
+- `canPreviewGame`：published 游戏公开可访问，draft 游戏仅作者或 ADMIN 可访问。
+
+## GitHub OAuth 登录
+
+当前版本已在自定义 Auth 系统内接入 GitHub OAuth，没有使用 NextAuth。登录页提供 `Continue with GitHub` 按钮，请求范围仅为 `read:user user:email`。
+
+本地 `.env` 需要配置：
+
+```env
+APP_URL="http://localhost:7300"
+GITHUB_CLIENT_ID=""
+GITHUB_CLIENT_SECRET=""
+GITHUB_CALLBACK_URL="http://localhost:7300/api/auth/github/callback"
+```
+
+GitHub OAuth App 建议配置：
+
+```text
+Homepage URL: http://localhost:7300
+Authorization callback URL: http://localhost:7300/api/auth/github/callback
+```
+
+OAuth 流程：
+
+1. `GET /api/auth/github` 生成 GitHub 授权地址，并写入 httpOnly `state` cookie。
+2. `GET /api/auth/github/callback` 校验 `state`，防止 CSRF。
+3. 使用 `code` 换取 GitHub `access_token`。
+4. 调用 `/user` 获取 GitHub 账号；如果没有公开邮箱，再调用 `/user/emails` 获取 primary verified email。
+5. 使用 GitHub `user.id` 作为 `providerAccountId` 查找 `OAuthAccount`。
+6. 已绑定则直接登录；未绑定但邮箱已存在则绑定已有 `User`；邮箱不存在则创建新 `User`，默认 `role = USER`。
+7. 登录态复用 `createSession`，写入同一套数据库 Session 和 httpOnly cookie。
+
+后续接入 Google 等 provider 时，应继续复用 `OAuthAccount`、`createSession`、`/api/auth/me` 和 `lib/auth.ts` 的权限封装，避免把 auth service 写死为 password provider。
 
 ## 后续里程碑规划
 
