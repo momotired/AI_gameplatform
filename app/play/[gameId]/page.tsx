@@ -78,14 +78,14 @@ export default async function PlayPage({ params }: PlayPageProps) {
   const aspectRatio = await getBundleAspectRatio(game.bundleKey, game.bundleUrl);
 
   return (
-    <PageContainer className="space-y-6">
+    <PageContainer className="space-y-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden xl:py-6">
       <LinkButton href="/" variant="ghost" className="px-0 hover:bg-transparent">
         <ArrowLeft size={16} />
         Back home
       </LinkButton>
 
-      <section className="grid gap-6 xl:grid-cols-[0.72fr_1.55fr]">
-        <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="grid items-start gap-6 xl:h-[calc(100vh-10.5rem)] xl:grid-cols-[minmax(280px,0.48fr)_minmax(0,1.72fr)]">
+        <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-6 shadow-sm xl:max-h-full xl:overflow-y-auto xl:overscroll-contain">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-3xl font-black text-slate-950">{game.title}</h1>
@@ -131,7 +131,9 @@ export default async function PlayPage({ params }: PlayPageProps) {
           </div>
         </div>
 
-        <GameFrame src={game.bundleUrl} title={game.title} aspectRatio={aspectRatio} />
+        <div className="min-w-0 xl:sticky xl:top-24">
+          <GameFrame src={game.bundleUrl} title={game.title} aspectRatio={aspectRatio} />
+        </div>
       </section>
     </PageContainer>
   );

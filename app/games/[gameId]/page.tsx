@@ -61,9 +61,9 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
         Back home
       </LinkButton>
 
-      <section className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="relative aspect-video bg-slate-950">
+      <section className="grid items-stretch gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+        <div className="flex min-h-[420px] items-center rounded-lg border border-slate-200 bg-white p-4 shadow-sm lg:min-h-[620px]">
+          <div className="relative aspect-video w-full overflow-hidden rounded-md bg-slate-950 shadow-sm">
             <GameCover src={game.coverUrl} title={game.title} genre={game.genre} style={game.style} sizes="(min-width: 1024px) 50vw, 100vw" />
           </div>
         </div>

@@ -3,7 +3,6 @@
 import { Maximize2, Monitor, Smartphone } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
-import { cn } from "@/lib/utils";
 
 type GameFrameProps = {
   src?: string | null;
@@ -16,9 +15,11 @@ type FrameMode = "landscape" | "portrait";
 
 export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: GameFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const initialRatio = clampRatio(aspectRatio ?? 16 / 9);
   const [mode, setMode] = useState<FrameMode>(initialRatio < 1 ? "portrait" : "landscape");
   const [ratio, setRatio] = useState(initialRatio);
+  const [scale, setScale] = useState(0.6);
   const [runtimeLogs, setRuntimeLogs] = useState<Array<{ time: string; type: string; message: string }>>([]);
 
   useEffect(() => {
@@ -55,15 +56,58 @@ export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: 
     return () => window.removeEventListener("message", handleMessage);
   }, []);
 
-  const frameStyle = useMemo(() => {
-    const maxHeight = mode === "portrait" ? "min(82vh, 900px)" : "min(76vh, 760px)";
-    const maxWidth = mode === "portrait" ? `min(100%, calc(${maxHeight} * ${ratio}))` : "100%";
+  const virtualViewport = useMemo(() => {
+    if (mode === "portrait") {
+      const height = 1440;
+      return {
+        width: Math.round(Math.min(Math.max(height * ratio, 420), 920)),
+        height,
+      };
+    }
+
+    const width = 1280;
+    const canvasHeight = Math.round(width / ratio);
+    const pageChromeAllowance = Math.round(Math.min(Math.max(canvasHeight * 0.25, 180), 280));
     return {
-      aspectRatio: `${ratio}`,
-      maxHeight,
-      maxWidth,
+      width,
+      height: Math.round(Math.min(Math.max(canvasHeight + pageChromeAllowance, 820), 1180)),
     };
   }, [mode, ratio]);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) {
+      return;
+    }
+
+    function updateScale() {
+      const availableWidth = shell?.clientWidth ?? 0;
+      const maxHeight = mode === "portrait"
+        ? Math.min(window.innerHeight * 0.82, 920)
+        : Math.min(window.innerHeight * 0.78, 900);
+      const nextScale = Math.min(
+        availableWidth / virtualViewport.width,
+        maxHeight / virtualViewport.height,
+        1,
+      );
+      setScale(Math.max(nextScale, 0.2));
+    }
+
+    updateScale();
+    const resizeObserver = new ResizeObserver(updateScale);
+    resizeObserver.observe(shell);
+    window.addEventListener("resize", updateScale);
+
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener("resize", updateScale);
+    };
+  }, [mode, virtualViewport.height, virtualViewport.width]);
+
+  const fittedSize = useMemo(() => ({
+    width: Math.round(virtualViewport.width * scale),
+    height: Math.round(virtualViewport.height * scale),
+  }), [scale, virtualViewport.height, virtualViewport.width]);
 
   if (!src) {
     return (
@@ -103,33 +147,40 @@ export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: 
   }
 
   return (
-    <div className="rounded-lg border border-slate-300 bg-slate-950 p-3 shadow-sm">
+    <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-950 p-3 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-slate-300">
         <span className="inline-flex items-center gap-2">
           {mode === "portrait" ? <Smartphone size={15} /> : <Monitor size={15} />}
-          {mode === "portrait" ? "Portrait runtime" : "Landscape runtime"}
+          {mode === "portrait" ? "Portrait runtime" : "Landscape runtime"} · fit {Math.round(scale * 100)}%
         </span>
         <a href={src} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cyan-200 hover:text-cyan-100">
           <Maximize2 size={14} />
           Open full page
         </a>
       </div>
-      <div className="flex justify-center">
+      <div ref={shellRef} className="flex min-w-0 max-w-full justify-center overflow-hidden">
         <div
-          className={cn(
-            "w-full overflow-hidden rounded-md border border-slate-700 bg-black",
-            mode === "portrait" ? "mx-auto" : "",
-          )}
-          style={frameStyle}
+          className="max-w-full overflow-hidden rounded-md border border-slate-700 bg-black"
+          style={{
+            width: fittedSize.width,
+            height: fittedSize.height,
+          }}
         >
           <iframe
             ref={iframeRef}
             src={src}
             title={title}
             sandbox="allow-scripts"
-            className="h-full w-full border-0"
+            className="border-0 bg-black"
             loading="eager"
             onLoad={detectFrameSize}
+            scrolling="no"
+            style={{
+              width: virtualViewport.width,
+              height: virtualViewport.height,
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
           />
         </div>
       </div>
