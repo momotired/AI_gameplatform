@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Sparkles } from "lucide-react";
+import { LogIn, LogOut, Sparkles, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, LinkButton } from "@/components/Button";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,7 @@ export function Navbar() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -51,10 +52,15 @@ export function Navbar() {
   }, [pathname]);
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setUser(null);
-    router.push("/");
-    router.refresh();
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      router.replace("/");
+      router.refresh();
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   return (
@@ -85,19 +91,34 @@ export function Navbar() {
         </nav>
 
         <div className="flex flex-wrap items-center gap-2">
-          {loading ? null : user ? (
+          {loading ? (
+            <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-500">
+              <span className="size-2 rounded-full bg-slate-400" />
+              Checking session
+            </span>
+          ) : user ? (
             <>
-              <span className="rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+                <span className="size-2 rounded-full bg-emerald-500" />
+                Signed in
+              </span>
+              <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
+                <UserRound size={16} />
                 {user.nickname} · {user.role}
               </span>
-              <Button variant="secondary" onClick={handleLogout}>
+              <Button variant="secondary" onClick={handleLogout} disabled={loggingOut}>
                 <LogOut size={16} />
-                Logout
+                {loggingOut ? "Logging out..." : "Logout"}
               </Button>
             </>
           ) : (
             <>
+              <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-600">
+                <span className="size-2 rounded-full bg-slate-400" />
+                Guest
+              </span>
               <LinkButton href="/login" variant="ghost">
+                <LogIn size={16} />
                 Login
               </LinkButton>
               <LinkButton href="/register" variant="primary">

@@ -24,8 +24,10 @@ export type MyGame = {
   genre: string;
   style: string;
   status: string;
+  coverUrl?: string | null;
   sourceType?: string;
   tags?: string;
+  publishedAt?: string | Date | null;
   bundleUrl: string | null;
   manifestUrl: string | null;
   playCount: number;

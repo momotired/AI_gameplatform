@@ -1,12 +1,14 @@
 import { ArrowLeft, FileText, Play, Sparkles } from "lucide-react";
 import { notFound } from "next/navigation";
 import { LinkButton } from "@/components/Button";
+import { GameCover } from "@/components/GameCover";
 import { PageContainer } from "@/components/PageContainer";
 import { StatusBadge } from "@/components/StatusBadge";
+import { CoverUploadDialog } from "@/features/cover/CoverUploadDialog";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { storageService } from "@/lib/storage";
 import { formatDate, parseJsonArray } from "@/lib/utils";
+import { gameService } from "@/services/game-service";
 
 type GameDetailsPageProps = {
   params: Promise<{ gameId: string }>;
@@ -27,45 +29,7 @@ export const dynamic = "force-dynamic";
 export default async function GameDetailsPage({ params }: GameDetailsPageProps) {
   const { gameId } = await params;
   const user = await getCurrentUser();
-  const game = await prisma.game.findUnique({
-    where: { id: gameId },
-    select: {
-      id: true,
-      creatorId: true,
-      title: true,
-      description: true,
-      prompt: true,
-      genre: true,
-      style: true,
-      status: true,
-      coverUrl: true,
-      tags: true,
-      sourceType: true,
-      bundleUrl: true,
-      bundleKey: true,
-      manifestUrl: true,
-      manifestKey: true,
-      storageProvider: true,
-      playCount: true,
-      publishedAt: true,
-      currentVersion: {
-        select: {
-          version: true,
-          sourceType: true,
-          bundleUrl: true,
-          bundleKey: true,
-          manifestUrl: true,
-          manifestKey: true,
-          storageProvider: true,
-        },
-      },
-      creator: {
-        select: {
-          nickname: true,
-        },
-      },
-    },
-  });
+  const game = await gameService.getGameDetails(gameId);
 
   if (!game) {
     notFound();
@@ -99,17 +63,8 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
 
       <section className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="aspect-video bg-slate-950">
-            {game.coverUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={game.coverUrl} alt={`${game.title} cover`} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_32%_24%,#67e8f9,transparent_26%),linear-gradient(135deg,#0f172a,#111827_50%,#164e63)]">
-                <div className="rounded-md border border-cyan-300/40 bg-slate-950/55 px-5 py-3 text-sm font-black uppercase tracking-normal text-cyan-100">
-                  {game.genre} · {game.style}
-                </div>
-              </div>
-            )}
+          <div className="relative aspect-video bg-slate-950">
+            <GameCover src={game.coverUrl} title={game.title} genre={game.genre} style={game.style} sizes="(min-width: 1024px) 50vw, 100vw" />
           </div>
         </div>
 
@@ -165,6 +120,9 @@ export default async function GameDetailsPage({ params }: GameDetailsPageProps) 
               <Play size={16} />
               Play
             </LinkButton>
+            {canManageGame(user, game.creatorId) ? (
+              <CoverUploadDialog gameId={game.id} currentCoverUrl={game.coverUrl} />
+            ) : null}
             {game.manifestUrl ? (
               <LinkButton href={game.manifestUrl} variant="secondary" target="_blank">
                 <FileText size={16} />

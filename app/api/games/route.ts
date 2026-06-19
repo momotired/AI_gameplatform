@@ -1,33 +1,13 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { gameService } from "@/services/game-service";
 
-export async function GET() {
-  const games = await prisma.game.findMany({
-    where: { status: "published" },
-    orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      genre: true,
-      style: true,
-      status: true,
-      coverUrl: true,
-      bundleUrl: true,
-      bundleKey: true,
-      manifestUrl: true,
-      manifestKey: true,
-      storageProvider: true,
-      sourceType: true,
-      tags: true,
-      publishedAt: true,
-      playCount: true,
-      creator: {
-        select: {
-          nickname: true,
-        },
-      },
-    },
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const games = await gameService.listPublishedGames({
+    q: url.searchParams.get("q") ?? undefined,
+    tag: url.searchParams.get("tag") ?? undefined,
+    genre: url.searchParams.get("genre") ?? undefined,
+    style: url.searchParams.get("style") ?? undefined,
   });
 
   return NextResponse.json({ games });

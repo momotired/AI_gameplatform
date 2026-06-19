@@ -1,5 +1,6 @@
 import { CalendarDays, Gamepad2, Info, Play, Sparkles, UserRound } from "lucide-react";
 import { LinkButton } from "@/components/Button";
+import { GameCover } from "@/components/GameCover";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { PublicGame } from "@/lib/types";
 import { formatDate, parseJsonArray } from "@/lib/utils";
@@ -15,16 +16,7 @@ export function GameCard({ game }: GameCardProps) {
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="relative aspect-[16/9] bg-slate-950">
-        {game.coverUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={game.coverUrl} alt={`${game.title} cover`} className="h-full w-full object-cover" />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_20%,#67e8f9,transparent_26%),linear-gradient(135deg,#0f172a,#111827_48%,#164e63)]">
-            <div className="rounded-md border border-cyan-300/40 bg-slate-950/55 px-4 py-2 text-sm font-black uppercase tracking-normal text-cyan-100">
-              {game.genre} · {game.style}
-            </div>
-          </div>
-        )}
+        <GameCover src={game.coverUrl} title={game.title} genre={game.genre} style={game.style} sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" />
         {generated ? (
           <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-cyan-400 px-2.5 py-1 text-xs font-black text-slate-950 shadow-sm">
             <Sparkles size={13} />

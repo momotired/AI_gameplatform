@@ -7,7 +7,8 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 ## 当前里程碑范围
 
 - 用户注册、登录、退出和登录状态保持
-- 首页展示已发布游戏
+- 首页展示已发布游戏，支持轻量搜索和标签 / genre / style 筛选
+- 创作者可以上传和更换自己的游戏封面
 - 游戏详情页和 Play 运行页
 - Play 页面通过 iframe 加载静态小游戏
 - Preview 页面通过 iframe 预览 draft / published 游戏
@@ -178,13 +179,13 @@ Seed 游戏：
 
 ## 页面说明
 
-- `/`：首页，展示平台 Hero 和所有 published 游戏。
-- `/games/[gameId]`：游戏详情页，展示元信息、标签、玩法说明、manifest 摘要和 Play 入口。
+- `/`：首页，展示平台 Hero 和所有 published 游戏，支持搜索和标签 / genre / style 筛选。
+- `/games/[gameId]`：游戏详情页，展示封面、元信息、标签、玩法说明、manifest 摘要和 Play 入口；作者或 ADMIN 可上传封面。
 - `/register`：注册新用户，注册成功后自动登录。
 - `/login`：登录已有用户。
 - `/create`：受保护页面，未登录会跳转 `/login`，提交后创建生成任务。
 - `/tasks/[taskId]`：受保护页面，展示生成状态、进度、日志、失败原因、Retry 和成功后的 Preview 入口。
-- `/my-games`：受保护页面，展示当前用户创建的游戏，支持发布、取消发布和删除自己的游戏。
+- `/my-games`：受保护页面，展示当前用户创建的游戏，支持封面上传、发布、取消发布和删除自己的游戏。
 - `/preview/[gameId]`：受保护页面，只有作者可以访问，使用 sandbox iframe 加载游戏 bundle。
 - `/play/[gameId]`：游戏运行页，published 游戏公开访问，使用数据库中的 `bundleUrl` 通过 sandbox iframe 加载游戏，并展示 Runtime Source 面板。
 
@@ -199,8 +200,9 @@ Seed 游戏：
 
 游戏：
 
-- `GET /api/games`
+- `GET /api/games`，支持 `q`、`tag`、`genre`、`style`
 - `GET /api/games/[gameId]`
+- `POST /api/games/[gameId]/cover`
 - `POST /api/games/[gameId]/publish`
 - `POST /api/games/[gameId]/unpublish`
 - `DELETE /api/games/[gameId]`
@@ -227,11 +229,33 @@ Seed 游戏：
 | Home 至少 3 个 published 游戏 | seed 默认发布 `Space Dodge`、`Coin Collector`、`AI Neon Shooter` |
 | 至少 1 个来自 Create/Prompt | seed 保留 `sourceType=generated` 示例；真实 Create 成功后也会创建 `sourceType=generated` draft，发布后出现在首页 |
 | Home 卡片信息 | cover、标题、简介、作者、tags、genre、style、publishedAt、playCount、sourceType |
+| Home 搜索筛选 | `/` 和 `GET /api/games` 支持 q、tag、genre、style 过滤 published 游戏 |
 | 游戏详情页 | `/games/[gameId]` 展示元信息、玩法说明、manifest 摘要和 Play |
+| 封面上传 | 作者或 ADMIN 可上传 16:9 封面，前端裁剪，后端校验、压缩并保存到 StorageService |
 | Play 动态加载证据 | Runtime Source 面板展示 DB 中的 `bundleUrl`、`manifestUrl`、`sourceType`、版本和 storage provider |
 | Create 多模态输入 | 表单支持文字创意和 image/video/audio/zip/other files 上传，图片/音频/视频会生成 AssetAnalysis |
 | Task 报告页 | 展示 status、progress、currentStep、logs、error、gameId、versionId、bundleUrl、manifestUrl、sourceType、assets、检查结果和 attempts |
 | 生成结果闭环 | 成功后可 Preview、Publish、View Manifest，发布后 Home 可见，Play iframe 运行 |
+
+## Home 与封面上传
+
+首页只展示 `status=published` 的游戏。卡片展示封面、标题、作者、简介、标签、发布时间、游玩次数、genre、style、Details 和 Play。没有 `coverUrl` 时使用默认 16:9 占位图。
+
+Home 查询通过服务层封装，不在页面中直接拼接 Prisma 查询。支持轻量筛选：
+
+```text
+/?q=space&tag=arcade&genre=dodge&style=pixel
+GET /api/games?q=space&tag=arcade&genre=dodge&style=pixel
+```
+
+封面上传入口在 `/my-games` 和作者视角的 `/games/[gameId]`。上传规则：
+
+- 只有作者或 ADMIN 可以上传或更换封面。
+- 前端使用固定 16:9 裁剪框，支持拖拽和缩放。
+- 裁剪结果低于 `800x450` 会被拒绝。
+- 后端再次校验 `image/*`、最大 5MB、实际分辨率至少 `800x450`。
+- 后端使用 `sharp` 输出 `1280x720` webp，quality 80。
+- 最终封面通过 `StorageService` 保存到 `covers/{gameId}/cover.webp`，并更新 `Game.coverUrl`。
 
 ## Create 多模态输入说明
 

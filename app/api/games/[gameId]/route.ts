@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { storageService } from "@/lib/storage";
+import { gameService } from "@/services/game-service";
 
 type RouteContext = {
   params: Promise<{ gameId: string }>;
@@ -11,37 +12,7 @@ export async function GET(_request: Request, context: RouteContext) {
   const { gameId } = await context.params;
   const user = await getCurrentUser();
 
-  const game = await prisma.game.findUnique({
-    where: { id: gameId },
-    select: {
-      id: true,
-      creatorId: true,
-      title: true,
-      description: true,
-      prompt: true,
-      genre: true,
-      style: true,
-      status: true,
-      coverUrl: true,
-      bundleUrl: true,
-      bundleKey: true,
-      manifestUrl: true,
-      manifestKey: true,
-      storageProvider: true,
-      sourceType: true,
-      tags: true,
-      currentVersionId: true,
-      playCount: true,
-      publishedAt: true,
-      createdAt: true,
-      updatedAt: true,
-      creator: {
-        select: {
-          nickname: true,
-        },
-      },
-    },
-  });
+  const game = await gameService.getGameDetails(gameId);
 
   if (!game) {
     return NextResponse.json({ error: "Game not found." }, { status: 404 });

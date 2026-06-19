@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
+import { GameCover } from "@/components/GameCover";
 import { StatusBadge } from "@/components/StatusBadge";
+import { CoverUploadDialog } from "@/features/cover/CoverUploadDialog";
 import type { MyGame } from "@/lib/types";
 
 type MyGamesListProps = {
@@ -48,6 +50,12 @@ export function MyGamesList({ initialGames }: MyGamesListProps) {
     } finally {
       setBusyGameId(null);
     }
+  }
+
+  function updateCover(gameId: string, coverUrl: string) {
+    setGames((currentGames) =>
+      currentGames.map((game) => game.id === gameId ? { ...game, coverUrl } : game),
+    );
   }
 
   async function deleteGame(gameId: string, title: string) {
@@ -96,7 +104,19 @@ export function MyGamesList({ initialGames }: MyGamesListProps) {
           return (
             <article key={game.id} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0 space-y-3">
+                <div className="flex min-w-0 flex-1 gap-4">
+                  <div className="hidden w-56 shrink-0 space-y-2 sm:block">
+                    <div className="aspect-video overflow-hidden rounded-md border border-slate-200 bg-slate-950">
+                      <GameCover src={game.coverUrl} title={game.title} genre={game.genre} style={game.style} sizes="224px" />
+                    </div>
+                    <div className="rounded-md border border-dashed border-cyan-300 bg-cyan-50 p-2 text-center">
+                      <div className="mb-2 text-xs font-semibold text-cyan-800">
+                        {game.coverUrl ? "Cover is live" : "Add a cover to improve Home display"}
+                      </div>
+                      <CoverUploadDialog gameId={game.id} currentCoverUrl={game.coverUrl} onUploaded={(coverUrl) => updateCover(game.id, coverUrl)} compact />
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <h2 className="text-xl font-bold text-slate-950">{game.title}</h2>
                     <StatusBadge status={game.status} />
@@ -111,9 +131,13 @@ export function MyGamesList({ initialGames }: MyGamesListProps) {
                     </span>
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">Created {createdAt}</span>
                   </div>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2 lg:justify-end">
+                  <div className="sm:hidden">
+                    <CoverUploadDialog gameId={game.id} currentCoverUrl={game.coverUrl} onUploaded={(coverUrl) => updateCover(game.id, coverUrl)} />
+                  </div>
                   {game.bundleUrl ? (
                     <LinkButton href={`/preview/${game.id}`} variant="secondary">
                       Preview

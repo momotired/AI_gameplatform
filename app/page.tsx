@@ -1,36 +1,23 @@
-import { GameCard } from "@/components/GameCard";
 import { LinkButton } from "@/components/Button";
-import { EmptyState } from "@/components/EmptyState";
+import { GameGrid } from "@/components/GameGrid";
 import { PageContainer } from "@/components/PageContainer";
-import { prisma } from "@/lib/db";
+import { HomeFilters } from "@/features/home/HomeFilters";
+import { gameService } from "@/services/game-service";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
-  const games = await prisma.game.findMany({
-    where: { status: "published" },
-    orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      genre: true,
-      style: true,
-      status: true,
-      coverUrl: true,
-      bundleUrl: true,
-      manifestUrl: true,
-      tags: true,
-      sourceType: true,
-      publishedAt: true,
-      playCount: true,
-      creator: {
-        select: {
-          nickname: true,
-        },
-      },
-    },
-  });
+type HomePageProps = {
+  searchParams: Promise<{
+    q?: string;
+    tag?: string;
+    genre?: string;
+    style?: string;
+  }>;
+};
+
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const filters = await searchParams;
+  const games = await gameService.listPublishedGames(filters);
 
   return (
     <PageContainer className="space-y-10">
@@ -75,15 +62,8 @@ export default async function HomePage() {
           </div>
         </div>
 
-        {games.length > 0 ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {games.map((game) => (
-              <GameCard key={game.id} game={game} />
-            ))}
-          </div>
-        ) : (
-          <EmptyState message="No published games yet." />
-        )}
+        <HomeFilters filters={filters} />
+        <GameGrid games={games} />
       </section>
     </PageContainer>
   );

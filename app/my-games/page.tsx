@@ -3,6 +3,7 @@ import { MyGamesList } from "@/components/MyGamesList";
 import { PageContainer } from "@/components/PageContainer";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { displayStorageUrl } from "@/lib/storage/public-url";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,10 @@ export default async function MyGamesPage() {
       genre: true,
       style: true,
       status: true,
+      coverUrl: true,
+      tags: true,
+      sourceType: true,
+      publishedAt: true,
       bundleUrl: true,
       manifestUrl: true,
       playCount: true,
@@ -30,13 +35,18 @@ export default async function MyGamesPage() {
     },
   });
 
+  const displayGames = games.map((game) => ({
+    ...game,
+    coverUrl: displayStorageUrl(game.coverUrl),
+  }));
+
   return (
     <PageContainer className="space-y-6">
       <div>
         <h1 className="text-3xl font-black text-slate-950">My Games</h1>
         <p className="mt-2 text-sm text-slate-600">Manage drafts and published games created by {user.nickname}.</p>
       </div>
-      <MyGamesList initialGames={games} />
+      <MyGamesList initialGames={displayGames} />
     </PageContainer>
   );
 }
