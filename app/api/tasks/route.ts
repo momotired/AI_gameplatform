@@ -8,108 +8,120 @@ import { classifyAssetType, safeStorageName } from "@/lib/utils";
 import { getStringField, genres, styles } from "@/lib/validations";
 
 export async function POST(request: Request) {
-  const user = await getCurrentUser();
-
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
-  }
-
-  const body = await readTaskRequest(request);
-  const title = getStringField(body.title);
-  const prompt = getStringField(body.prompt);
-  const genre = getStringField(body.genre);
-  const style = getStringField(body.style);
-
-  if (!title) {
-    return NextResponse.json({ error: "Game title is required." }, { status: 400 });
-  }
-  if (prompt.length < 10) {
-    return NextResponse.json({ error: "Game idea prompt must be at least 10 characters." }, { status: 400 });
-  }
-  if (!genres.includes(genre as (typeof genres)[number])) {
-    return NextResponse.json({ error: "Invalid genre." }, { status: 400 });
-  }
-  if (!styles.includes(style as (typeof styles)[number])) {
-    return NextResponse.json({ error: "Invalid style." }, { status: 400 });
-  }
-
-  const task = await prisma.generationTask.create({
-    data: {
-      userId: user.id,
-      prompt: JSON.stringify({
-        title,
-        prompt,
-        genre,
-        style,
-        assets: body.files.map((file) => ({
-          filename: file.name,
-          mimeType: file.type || "application/octet-stream",
-          size: file.size,
-          type: classifyAssetType(file.type || "application/octet-stream", file.name),
-          status: "uploaded",
-        })),
-      }),
-      status: "pending",
-      progress: 0,
-      currentStep: "queued",
-      taskType: "create",
-      logs: JSON.stringify([createTaskLog("queued", `Task created with ${body.files.length} uploaded asset(s).`)]),
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  let assets: Awaited<ReturnType<typeof saveTaskAssets>>;
   try {
-    assets = await saveTaskAssets(task.id, user.id, body.files);
-  } catch (error) {
-    const message = storageErrorMessage(error);
-    await prisma.generationTask.update({
-      where: { id: task.id },
+    const user = await getCurrentUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
+    const body = await readTaskRequest(request);
+    const title = getStringField(body.title);
+    const prompt = getStringField(body.prompt);
+    const genre = getStringField(body.genre);
+    const style = getStringField(body.style);
+
+    if (!title) {
+      return NextResponse.json({ error: "Game title is required." }, { status: 400 });
+    }
+    if (prompt.length < 10) {
+      return NextResponse.json({ error: "Game idea prompt must be at least 10 characters." }, { status: 400 });
+    }
+    if (!genres.includes(genre as (typeof genres)[number])) {
+      return NextResponse.json({ error: "Invalid genre." }, { status: 400 });
+    }
+    if (!styles.includes(style as (typeof styles)[number])) {
+      return NextResponse.json({ error: "Invalid style." }, { status: 400 });
+    }
+
+    const task = await prisma.generationTask.create({
       data: {
-        status: "failed",
-        currentStep: "uploadAssets",
-        progress: 100,
-        errorMessage: message,
-        logs: JSON.stringify([
-          createTaskLog("queued", `Task created with ${body.files.length} uploaded asset(s).`),
-          createTaskLog("uploadAssets", `Asset upload failed: ${message}`, "error"),
-        ]),
-        finishedAt: new Date(),
-      },
-    });
-    return NextResponse.json({ error: message, task }, { status: 503 });
-  }
-  if (assets.length > 0) {
-    await prisma.generationTask.update({
-      where: { id: task.id },
-      data: {
+        userId: user.id,
         prompt: JSON.stringify({
           title,
           prompt,
           genre,
           style,
-          assetIds: assets.map((asset) => asset.id),
-          assets: assets.map((asset) => ({
-            id: asset.id,
-            filename: asset.filename,
-            mimeType: asset.mimeType,
-            size: asset.size,
-            type: asset.type,
-            url: asset.url,
-            storageKey: asset.storageKey,
-            storageProvider: asset.storageProvider,
-            status: asset.status,
+          assets: body.files.map((file) => ({
+            filename: file.name,
+            mimeType: file.type || "application/octet-stream",
+            size: file.size,
+            type: classifyAssetType(file.type || "application/octet-stream", file.name),
+            status: "uploaded",
           })),
         }),
+        status: "pending",
+        progress: 0,
+        currentStep: "queued",
+        taskType: "create",
+        logs: JSON.stringify([createTaskLog("queued", `Task created with ${body.files.length} uploaded asset(s).`)]),
+      },
+      select: {
+        id: true,
       },
     });
+
+    let assets: Awaited<ReturnType<typeof saveTaskAssets>>;
+    try {
+      assets = await saveTaskAssets(task.id, user.id, body.files);
+    } catch (error) {
+      const message = storageErrorMessage(error);
+      await prisma.generationTask.update({
+        where: { id: task.id },
+        data: {
+          status: "failed",
+          currentStep: "uploadAssets",
+          progress: 100,
+          errorMessage: message,
+          errorCategory: "storage_error",
+          failedNode: "uploadAssets",
+          retryAvailable: true,
+          logs: JSON.stringify([
+            createTaskLog("queued", `Task created with ${body.files.length} uploaded asset(s).`),
+            createTaskLog("uploadAssets", `Asset upload failed: ${message}`, "error"),
+          ]),
+          finishedAt: new Date(),
+        },
+      });
+      return NextResponse.json({ error: message, task }, { status: 503 });
+    }
+    if (assets.length > 0) {
+      await prisma.generationTask.update({
+        where: { id: task.id },
+        data: {
+          prompt: JSON.stringify({
+            title,
+            prompt,
+            genre,
+            style,
+            assetIds: assets.map((asset) => asset.id),
+            assets: assets.map((asset) => ({
+              id: asset.id,
+              filename: asset.filename,
+              mimeType: asset.mimeType,
+              size: asset.size,
+              type: asset.type,
+              url: asset.url,
+              storageKey: asset.storageKey,
+              storageProvider: asset.storageProvider,
+              status: asset.status,
+            })),
+          }),
+        },
+      });
+    }
+
+    queueMicrotask(() => {
+      void startGeneration(task.id).catch((error) => {
+        console.error("Generation failed to start", error);
+      });
+    });
+
+    return NextResponse.json({ task });
+  } catch (error) {
+    console.error("Failed to create generation task", error);
+    return NextResponse.json({ error: routeErrorMessage(error) }, { status: 500 });
   }
-
-  void startGeneration(task.id);
-
-  return NextResponse.json({ task });
 }
 
 async function readTaskRequest(request: Request) {
@@ -193,4 +205,11 @@ function storageErrorMessage(error: unknown) {
     return "Object storage is unavailable. Start MinIO or update STORAGE_ENDPOINT in .env.";
   }
   return error instanceof Error ? `Failed to upload assets: ${error.message}` : "Failed to upload assets.";
+}
+
+function routeErrorMessage(error: unknown) {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "Failed to create generation task.";
 }

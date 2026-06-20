@@ -38,7 +38,7 @@ export function CreateGameForm({ dictionary }: { dictionary: CreateDictionary })
         method: "POST",
         body: formData,
       });
-      const data = (await response.json()) as { task?: { id: string }; error?: string };
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.task) {
         setMessage(data.error ?? dictionary.failed);
@@ -108,6 +108,18 @@ export function CreateGameForm({ dictionary }: { dictionary: CreateDictionary })
       </Button>
     </form>
   );
+}
+
+async function parseJsonResponse(response: Response): Promise<{ task?: { id: string }; error?: string }> {
+  const text = await response.text();
+  if (!text) {
+    return { error: response.ok ? "Empty response from server." : `Request failed with status ${response.status}.` };
+  }
+  try {
+    return JSON.parse(text) as { task?: { id: string }; error?: string };
+  } catch {
+    return { error: response.ok ? "Invalid response from server." : text.slice(0, 300) };
+  }
 }
 
 function formatBytes(value: number) {
