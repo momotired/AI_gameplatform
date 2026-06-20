@@ -127,6 +127,10 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
+  const bundleDisplayUrl = taskArtifactUrl(task.bundleKey, task.bundleUrl);
+  const manifestDisplayUrl = taskArtifactUrl(task.manifestKey, task.manifestUrl);
+  const gameSpecDisplayUrl = taskArtifactUrl(task.gameSpecKey, task.gameSpecUrl);
+  const editSpecDisplayUrl = taskArtifactUrl(task.editSpecKey, task.editSpecUrl);
 
   useEffect(() => {
     if (!activeStatuses.has(task.status)) {
@@ -270,10 +274,10 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           <InfoRow label="Manifest key" value={task.manifestKey ?? "Pending"} />
           <InfoRow label="GameSpec key" value={task.gameSpecKey ?? "Pending"} />
           <InfoRow label="EditSpec key" value={task.editSpecKey ?? "Pending"} />
-          <InfoRow label="Bundle URL" value={task.bundleUrl ?? "Pending"} href={task.bundleUrl} />
-          <InfoRow label="Manifest URL" value={task.manifestUrl ?? "Pending"} href={task.manifestUrl} />
-          <InfoRow label="GameSpec URL" value={task.gameSpecUrl ?? "Pending"} href={task.gameSpecUrl} />
-          <InfoRow label="EditSpec URL" value={task.editSpecUrl ?? "Pending"} href={task.editSpecUrl} />
+          <InfoRow label="Bundle URL" value={bundleDisplayUrl ?? "Pending"} href={bundleDisplayUrl} />
+          <InfoRow label="Manifest URL" value={manifestDisplayUrl ?? "Pending"} href={manifestDisplayUrl} />
+          <InfoRow label="GameSpec URL" value={gameSpecDisplayUrl ?? "Pending"} href={gameSpecDisplayUrl} />
+          <InfoRow label="EditSpec URL" value={editSpecDisplayUrl ?? "Pending"} href={editSpecDisplayUrl} />
         </div>
 
         <div className="mt-4 grid gap-3 text-sm lg:grid-cols-3">
@@ -330,8 +334,8 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
                   Publish
                 </Button>
               ) : null}
-              {task.manifestUrl ? (
-                <LinkButton href={task.manifestUrl} variant="secondary" target="_blank">
+              {manifestDisplayUrl ? (
+                <LinkButton href={manifestDisplayUrl} variant="secondary" target="_blank">
                   <FileText size={16} />
                   View Manifest
                 </LinkButton>
@@ -559,6 +563,21 @@ function latestRuntimeReport(logs: TaskLog[]) {
     }
   }
   return null;
+}
+
+function taskArtifactUrl(key?: string | null, url?: string | null) {
+  if (key) {
+    return `/api/storage/${normalizeStorageKey(key)}`;
+  }
+  return url ?? null;
+}
+
+function normalizeStorageKey(key: string) {
+  return key
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter((part) => part && part !== "." && part !== "..")
+    .join("/");
 }
 
 function agentTimeline(logs: TaskLog[]) {

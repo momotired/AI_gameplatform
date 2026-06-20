@@ -10,7 +10,9 @@
     "seed": "tsx prisma/seed.ts",
     "agent:dry-run": "tsx scripts/agent-dry-run.ts",
     "agent:replay": "tsx scripts/agent-replay.ts",
-    "agent:test": "tsx scripts/agent-failure-tests.ts"
+    "agent:test": "tsx scripts/agent-failure-tests.ts",
+    "platform:smoke": "tsx scripts/platform-generation-smoke.ts",
+    "repair:artifact-urls": "tsx scripts/repair-artifact-urls.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1071.0",

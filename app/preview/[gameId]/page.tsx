@@ -12,6 +12,7 @@ import type { GameSpecV1 } from "@/lib/contracts/game-spec";
 import { prisma } from "@/lib/db";
 import { getBundleAspectRatio } from "@/lib/game-runtime";
 import { storageService } from "@/lib/storage";
+import { artifactDisplayUrl } from "@/lib/storage/public-url";
 
 type PreviewPageProps = {
   params: Promise<{ gameId: string }>;
@@ -79,6 +80,10 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
   const aspectRatio = await getBundleAspectRatio(game.bundleKey, game.bundleUrl);
   const gameSpec = await readJsonObject<GameSpecV1>(game.gameSpecKey);
   const editSpec = await readJsonObject<EditSpecV1>(game.editSpecKey);
+  const bundleDisplayUrl = artifactDisplayUrl({ key: game.bundleKey, url: game.bundleUrl });
+  const manifestDisplayUrl = artifactDisplayUrl({ key: game.manifestKey, url: game.manifestUrl });
+  const gameSpecDisplayUrl = artifactDisplayUrl({ key: game.gameSpecKey, url: game.gameSpecUrl });
+  const editSpecDisplayUrl = artifactDisplayUrl({ key: game.editSpecKey, url: game.editSpecUrl });
 
   return (
     <PageContainer className="space-y-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden xl:py-6">
@@ -122,9 +127,9 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
             </div>
             <div className="rounded-md bg-slate-50 p-3">
               <div className="font-semibold text-slate-500">Manifest</div>
-              {game.manifestUrl ? (
-                <a href={game.manifestUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
-                  {game.manifestUrl}
+              {manifestDisplayUrl ? (
+                <a href={manifestDisplayUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
+                  {manifestDisplayUrl}
                 </a>
               ) : (
                 <div className="mt-1 text-slate-950">Missing</div>
@@ -132,9 +137,9 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
             </div>
             <div className="rounded-md bg-slate-50 p-3">
               <div className="font-semibold text-slate-500">GameSpec</div>
-              {game.gameSpecUrl ? (
-                <a href={game.gameSpecUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
-                  {game.gameSpecUrl}
+              {gameSpecDisplayUrl ? (
+                <a href={gameSpecDisplayUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
+                  {gameSpecDisplayUrl}
                 </a>
               ) : (
                 <div className="mt-1 text-slate-950">Missing</div>
@@ -142,9 +147,9 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
             </div>
             <div className="rounded-md bg-slate-50 p-3">
               <div className="font-semibold text-slate-500">EditSpec</div>
-              {game.editSpecUrl ? (
-                <a href={game.editSpecUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
-                  {game.editSpecUrl}
+              {editSpecDisplayUrl ? (
+                <a href={editSpecDisplayUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
+                  {editSpecDisplayUrl}
                 </a>
               ) : (
                 <div className="mt-1 text-slate-950">Missing</div>
@@ -176,7 +181,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
         </div>
 
         <div className="min-w-0 xl:sticky xl:top-24">
-          <GameFrame src={game.bundleUrl} title={`${game.title} preview`} aspectRatio={aspectRatio} showRuntimeLogs />
+          <GameFrame src={bundleDisplayUrl} title={`${game.title} preview`} aspectRatio={aspectRatio} showRuntimeLogs />
         </div>
       </section>
     </PageContainer>

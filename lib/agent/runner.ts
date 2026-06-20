@@ -23,6 +23,7 @@ const nodeRoles: Record<string, string> = {
   testRuntimeNode: "Test Agent",
   fixFiles: "Fixer Agent",
   packageArtifactNode: "Publisher Agent",
+  verifyPublishedArtifactNode: "Test Agent",
   markFailed: "Publisher Agent",
 };
 
@@ -233,6 +234,7 @@ function createAgentGraph() {
     .addNode("testRuntimeNode", wrap("testRuntimeNode", testRuntimeNode))
     .addNode("fixFiles", wrap("fixFiles", fixFilesNode))
     .addNode("packageArtifactNode", wrap("packageArtifactNode", packageArtifactNode))
+    .addNode("verifyPublishedArtifactNode", wrap("verifyPublishedArtifactNode", verifyPublishedArtifactNode))
     .addNode("markFailed", wrap("markFailed", markFailedNode))
     .addEdge(START, "brainstormNode")
     .addEdge("brainstormNode", "analyzeAssets")
@@ -244,7 +246,8 @@ function createAgentGraph() {
     .addConditionalEdges("safetyCheckNode", routeAfterSafetyCheck)
     .addConditionalEdges("testRuntimeNode", routeAfterRuntimeTest)
     .addEdge("fixFiles", "writeTempFiles")
-    .addEdge("packageArtifactNode", END)
+    .addConditionalEdges("packageArtifactNode", routeAfterPackaging)
+    .addConditionalEdges("verifyPublishedArtifactNode", routeAfterPublishedArtifactTest)
     .addEdge("markFailed", END)
     .compile();
 }
@@ -654,6 +657,77 @@ async function packageArtifactNode(state: AgentGraphState) {
   };
 }
 
+async function verifyPublishedArtifactNode(state: AgentGraphState) {
+  await state.context.logger.progress({
+    status: "testing",
+    currentStep: "verifyPublishedArtifactNode",
+    progress: 94,
+  }, "Test Agent is verifying the packaged artifact through StorageService.");
+
+  const bundleDir = state.bundleKey ? path.posix.dirname(state.bundleKey) : "";
+  if (!bundleDir) {
+    return { errors: ["Packaged bundle key is missing."] };
+  }
+
+  const files: GeneratedGameFile[] = [];
+  for (const fileName of ["index.html", "main.js", "style.css", "manifest.json", "gameSpec.json", "editSpec.json"]) {
+    try {
+      files.push({
+        path: fileName,
+        content: (await state.context.storage.getObject(`${bundleDir}/${fileName}`)).toString("utf8"),
+      });
+    } catch (error) {
+      return {
+        errors: [`Packaged artifact file could not be read: ${fileName}. ${error instanceof Error ? error.message : "unknown error"}`],
+      };
+    }
+  }
+
+  const workspace = new AgentWorkspace(state.tempDir, state.context.logger, state.context.sandbox);
+  await workspace.writeFiles(files);
+
+  const staticResult = await workspace.runStaticCheck(files);
+  if (!staticResult.ok) {
+    await state.context.logger.event("verifyPublishedArtifactNode", `Packaged static check failed: ${staticResult.errors.join("; ")}`, "error");
+    return {
+      errors: staticResult.errors.map((error) => `Packaged artifact: ${error}`),
+      files,
+      toolCalls: workspace.toolCalls,
+      artifacts: [{ name: "packaged-static-check", kind: "other" as const, summary: staticResult }],
+    };
+  }
+
+  const runtimeResult = await workspace.runBrowserProbe(files);
+  if (runtimeResult.runtimeReport) {
+    await state.context.logger.event("verifyPublishedArtifactNode", "PackagedRuntimeReport", "info", {
+      runtimeReport: summarizeRuntimeReport(runtimeResult.runtimeReport),
+    });
+  }
+  if (!runtimeResult.ok) {
+    await state.context.logger.event("verifyPublishedArtifactNode", `Packaged runtime test failed: ${runtimeResult.errors.join("; ")}`, "error");
+    return {
+      errors: runtimeResult.errors.map((error) => `Packaged artifact: ${error}`),
+      files,
+      runtimeReport: runtimeResult.runtimeReport ?? null,
+      toolCalls: workspace.toolCalls,
+      artifacts: runtimeResult.runtimeReport
+        ? [{ name: "packaged-runtime-report", kind: "runtime-report" as const, summary: summarizeRuntimeReport(runtimeResult.runtimeReport) }]
+        : [],
+    };
+  }
+
+  await state.context.logger.event("verifyPublishedArtifactNode", "Packaged artifact test passed: StorageService object reads and browser runtime checks are valid.");
+  return {
+    errors: [],
+    files,
+    runtimeReport: runtimeResult.runtimeReport ?? null,
+    toolCalls: workspace.toolCalls,
+    artifacts: runtimeResult.runtimeReport
+      ? [{ name: "packaged-runtime-report", kind: "runtime-report" as const, summary: summarizeRuntimeReport(runtimeResult.runtimeReport) }]
+      : [],
+  };
+}
+
 async function markFailedNode(state: AgentGraphState) {
   await state.context.logger.progress({
     status: "failed",
@@ -664,6 +738,25 @@ async function markFailedNode(state: AgentGraphState) {
   }, "Task failed after maximum automatic fixes.");
 
   return {};
+}
+
+function routeAfterPackaging(state: AgentGraphState) {
+  if (state.errors.length === 0 && state.bundleKey) {
+    return "verifyPublishedArtifactNode";
+  }
+  return "markFailed";
+}
+
+function routeAfterPublishedArtifactTest(state: AgentGraphState) {
+  if (state.errors.length === 0) {
+    return END;
+  }
+
+  if (state.attempt < maxAttempts) {
+    return "fixFiles";
+  }
+
+  return "markFailed";
 }
 
 function routeAfterSafetyCheck(state: AgentGraphState) {

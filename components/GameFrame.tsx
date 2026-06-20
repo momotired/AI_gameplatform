@@ -21,6 +21,9 @@ export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: 
   const [ratio, setRatio] = useState(initialRatio);
   const [scale, setScale] = useState(0.6);
   const [runtimeLogs, setRuntimeLogs] = useState<Array<{ time: string; type: string; message: string }>>([]);
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [frameError, setFrameError] = useState<string | null>(null);
+  const [runtimeTimedOut, setRuntimeTimedOut] = useState(false);
 
   useEffect(() => {
     function updateFromViewport() {
@@ -51,10 +54,25 @@ export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: 
           message: data?.message ?? (typeof data?.data === "undefined" ? "" : JSON.stringify(data.data).slice(0, 300)),
         },
       ]);
+      setRuntimeTimedOut(false);
     }
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
   }, []);
+
+  useEffect(() => {
+    setFrameLoaded(false);
+    setFrameError(null);
+    setRuntimeTimedOut(false);
+    setRuntimeLogs([]);
+    if (!showRuntimeLogs || !src) {
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      setRuntimeTimedOut(true);
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [showRuntimeLogs, src]);
 
   const virtualViewport = useMemo(() => {
     if (mode === "portrait") {
@@ -173,7 +191,14 @@ export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: 
             sandbox="allow-scripts"
             className="border-0 bg-black"
             loading="eager"
-            onLoad={detectFrameSize}
+            onLoad={() => {
+              setFrameLoaded(true);
+              setFrameError(null);
+              detectFrameSize();
+            }}
+            onError={() => {
+              setFrameError("Iframe failed to load.");
+            }}
             scrolling="no"
             style={{
               width: virtualViewport.width,
@@ -187,12 +212,19 @@ export function GameFrame({ src, title, aspectRatio, showRuntimeLogs = false }: 
       {showRuntimeLogs ? (
         <div className="mt-3 rounded-md border border-slate-700 bg-black p-3 font-mono text-xs leading-5 text-cyan-100">
           <div className="mb-2 font-sans text-sm font-bold text-white">Runtime events</div>
+          <div className="mb-2 break-all font-sans text-[11px] text-slate-400">iframe: {src}</div>
           <div className="max-h-40 overflow-auto">
             {runtimeLogs.length > 0 ? runtimeLogs.map((log, index) => (
               <div key={`${log.time}-${log.type}-${index}`}>
                 <span className="text-slate-500">{log.time}</span> <span className="text-emerald-300">{log.type}</span> {log.message}
               </div>
-            )) : "Waiting for iframe runtime events..."}
+            )) : (
+              <div className={runtimeTimedOut || frameError ? "text-amber-200" : undefined}>
+                {frameError ?? (runtimeTimedOut
+                  ? `No runtime events after 5s. Frame loaded: ${frameLoaded ? "yes" : "no"}. Check whether the artifact URL is reachable and the game posts GAME_* events.`
+                  : "Waiting for iframe runtime events...")}
+              </div>
+            )}
           </div>
         </div>
       ) : null}

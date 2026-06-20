@@ -1,4 +1,5 @@
 import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile, PlannedGameSpec } from "@/lib/agent/types";
+import { normalizeGeneratedArtifact } from "@/lib/agent/artifact-normalizer";
 import { validateGameSpec } from "@/lib/contracts/game-spec";
 
 type ChatMessage = {
@@ -87,7 +88,7 @@ export class OpenAICompatibleClient {
         content: [
           "You generate safe static browser games.",
           "Return only valid JSON.",
-          "Allowed files: index.html, main.js, style.css, manifest.json, assets/*.",
+          "Allowed files: index.html, main.js, style.css, manifest.json, gameSpec.json, editSpec.json, assets/*.",
           "Use native HTML, CSS, JavaScript, and Canvas.",
           "Do not use external CDN, npm packages, React, fetch, XMLHttpRequest, WebSocket, storage, cookies, eval, Function, iframe, window.top, or parent.",
         ].join("\n"),
@@ -156,11 +157,11 @@ export class OpenAICompatibleClient {
     }
 
     const parsed = JSON.parse(content) as GeneratedGameBundle;
-    return {
+    return normalizeGeneratedArtifact({
       description: parsed.description || `${input.title} generated from prompt.`,
       files: Array.isArray(parsed.files) ? parsed.files : [],
       logs: ["Generated files with OpenAI-compatible LLM."],
-    };
+    }, input);
   }
 
   async fixGame(

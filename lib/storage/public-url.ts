@@ -2,6 +2,13 @@ export function storageProxyUrl(key: string) {
   return `/api/storage/${normalizeKey(key)}`;
 }
 
+export function artifactDisplayUrl(input: { key?: string | null; url?: string | null }) {
+  if (input.key) {
+    return storageProxyUrl(input.key);
+  }
+  return displayStorageUrl(input.url);
+}
+
 export function displayStorageUrl(url?: string | null) {
   if (!url) {
     return null;

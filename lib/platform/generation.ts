@@ -10,6 +10,7 @@ import type { TaskLogger, TaskProgressUpdate } from "@/lib/creation/ports";
 import { prisma } from "@/lib/db";
 import { sandboxService } from "@/lib/sandbox";
 import { storageService } from "@/lib/storage";
+import { artifactDisplayUrl } from "@/lib/storage/public-url";
 import { createTaskLog, inferLogLevel, parseTaskLogs } from "@/lib/task-logs";
 import { safeStorageName } from "@/lib/utils";
 
@@ -60,19 +61,20 @@ export async function startGeneration(taskId: string) {
     }
 
     const persisted = await persistGenerationResult(task.id, task.userId, payload, result);
+    const displayUrls = displayArtifactUrls(result);
     await logger.progress({
       status: "success",
       currentStep: "success",
       progress: 100,
       gameId: persisted.gameId,
       versionId: persisted.versionId,
-      bundleUrl: result.bundleUrl,
+      bundleUrl: displayUrls.bundleUrl,
       bundleKey: result.bundleKey,
-      manifestUrl: result.manifestUrl,
+      manifestUrl: displayUrls.manifestUrl,
       manifestKey: result.manifestKey,
-      gameSpecUrl: result.gameSpecUrl,
+      gameSpecUrl: displayUrls.gameSpecUrl,
       gameSpecKey: result.gameSpecKey,
-      editSpecUrl: result.editSpecUrl,
+      editSpecUrl: displayUrls.editSpecUrl,
       editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider,
       errorMessage: null,
@@ -170,6 +172,7 @@ async function persistCreatedGame(
   payload: TaskPayload,
   result: GenerationResult,
 ) {
+  const displayUrls = displayArtifactUrls(result);
   const game = await prisma.game.create({
     data: {
       creatorId: userId,
@@ -181,10 +184,10 @@ async function persistCreatedGame(
       status: "draft",
       sourceType: "generated",
       tags: JSON.stringify(["generated", payload.genre, payload.style]),
-      bundleUrl: result.bundleUrl,
-      manifestUrl: result.manifestUrl,
-      gameSpecUrl: result.gameSpecUrl,
-      editSpecUrl: result.editSpecUrl,
+      bundleUrl: displayUrls.bundleUrl,
+      manifestUrl: displayUrls.manifestUrl,
+      gameSpecUrl: displayUrls.gameSpecUrl,
+      editSpecUrl: displayUrls.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
       gameSpecKey: result.gameSpecKey,
@@ -199,10 +202,10 @@ async function persistCreatedGame(
       version: 1,
       title: game.title,
       prompt: game.prompt,
-      bundleUrl: result.bundleUrl,
-      manifestUrl: result.manifestUrl,
-      gameSpecUrl: result.gameSpecUrl,
-      editSpecUrl: result.editSpecUrl,
+      bundleUrl: displayUrls.bundleUrl,
+      manifestUrl: displayUrls.manifestUrl,
+      gameSpecUrl: displayUrls.gameSpecUrl,
+      editSpecUrl: displayUrls.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
       gameSpecKey: result.gameSpecKey,
@@ -232,6 +235,7 @@ async function persistEditedVersion(
   payload: TaskPayload,
   result: GenerationResult,
 ) {
+  const displayUrls = displayArtifactUrls(result);
   const existingCount = await prisma.gameVersion.count({
     where: { gameId: payload.gameId },
   });
@@ -242,10 +246,10 @@ async function persistEditedVersion(
       version: existingCount + 1,
       title: payload.title,
       prompt: payload.prompt,
-      bundleUrl: result.bundleUrl,
-      manifestUrl: result.manifestUrl,
-      gameSpecUrl: result.gameSpecUrl,
-      editSpecUrl: result.editSpecUrl,
+      bundleUrl: displayUrls.bundleUrl,
+      manifestUrl: displayUrls.manifestUrl,
+      gameSpecUrl: displayUrls.gameSpecUrl,
+      editSpecUrl: displayUrls.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
       gameSpecKey: result.gameSpecKey,
@@ -259,10 +263,10 @@ async function persistEditedVersion(
   await prisma.game.update({
     where: { id: payload.gameId },
     data: {
-      bundleUrl: result.bundleUrl,
-      manifestUrl: result.manifestUrl,
-      gameSpecUrl: result.gameSpecUrl,
-      editSpecUrl: result.editSpecUrl,
+      bundleUrl: displayUrls.bundleUrl,
+      manifestUrl: displayUrls.manifestUrl,
+      gameSpecUrl: displayUrls.gameSpecUrl,
+      editSpecUrl: displayUrls.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
       gameSpecKey: result.gameSpecKey,
@@ -279,6 +283,15 @@ async function persistEditedVersion(
   });
 
   return { gameId: payload.gameId as string, versionId: version.id };
+}
+
+function displayArtifactUrls(result: GenerationResult) {
+  return {
+    bundleUrl: artifactDisplayUrl({ key: result.bundleKey, url: result.bundleUrl }),
+    manifestUrl: artifactDisplayUrl({ key: result.manifestKey, url: result.manifestUrl }),
+    gameSpecUrl: artifactDisplayUrl({ key: result.gameSpecKey, url: result.gameSpecUrl }),
+    editSpecUrl: artifactDisplayUrl({ key: result.editSpecKey, url: result.editSpecUrl }),
+  };
 }
 
 type FailureUpdate = {

@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { canPreviewGame, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getBundleAspectRatio } from "@/lib/game-runtime";
+import { artifactDisplayUrl } from "@/lib/storage/public-url";
 
 type PlayPageProps = {
   params: Promise<{ gameId: string }>;
@@ -76,6 +77,8 @@ export default async function PlayPage({ params }: PlayPageProps) {
 
   const published = game.status === "published";
   const aspectRatio = await getBundleAspectRatio(game.bundleKey, game.bundleUrl);
+  const bundleDisplayUrl = artifactDisplayUrl({ key: game.bundleKey, url: game.bundleUrl });
+  const manifestDisplayUrl = artifactDisplayUrl({ key: game.manifestKey, url: game.manifestUrl });
 
   return (
     <PageContainer className="space-y-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden xl:py-6">
@@ -116,14 +119,14 @@ export default async function PlayPage({ params }: PlayPageProps) {
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
             <h2 className="text-sm font-bold text-slate-950">Runtime Source</h2>
             <div className="mt-3 grid gap-3 text-sm">
-              <RuntimeRow label="bundleUrl" value={game.bundleUrl ?? "Missing"} href={game.bundleUrl} />
-              <RuntimeRow label="manifestUrl" value={game.manifestUrl ?? "Missing"} href={game.manifestUrl} />
+              <RuntimeRow label="bundleUrl" value={bundleDisplayUrl ?? "Missing"} href={bundleDisplayUrl} />
+              <RuntimeRow label="manifestUrl" value={manifestDisplayUrl ?? "Missing"} href={manifestDisplayUrl} />
               <RuntimeRow label="sourceType" value={game.sourceType} />
               <RuntimeRow label="currentVersion" value={game.currentVersion?.version ? `v${game.currentVersion.version}` : "v1"} />
               <RuntimeRow label="storage provider" value={game.storageProvider} />
             </div>
-            {game.manifestUrl ? (
-              <LinkButton href={game.manifestUrl} variant="secondary" target="_blank" className="mt-4">
+            {manifestDisplayUrl ? (
+              <LinkButton href={manifestDisplayUrl} variant="secondary" target="_blank" className="mt-4">
                 <FileText size={16} />
                 View Manifest
               </LinkButton>
@@ -132,7 +135,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
         </div>
 
         <div className="min-w-0 xl:sticky xl:top-24">
-          <GameFrame src={game.bundleUrl} title={game.title} aspectRatio={aspectRatio} />
+          <GameFrame src={bundleDisplayUrl} title={game.title} aspectRatio={aspectRatio} />
         </div>
       </section>
     </PageContainer>
