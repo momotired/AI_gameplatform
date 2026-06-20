@@ -10,6 +10,34 @@ export type AgentGameInput = {
   versionId?: string;
   existingFiles?: GeneratedGameFile[];
   assets?: AgentAssetMetadata[];
+  gameSpec?: PlannedGameSpec;
+};
+
+export type PlannedGameSpec = {
+  title: string;
+  summary: string;
+  genre: string;
+  style: string;
+  objective: string;
+  coreLoop: string[];
+  controls: string[];
+  entities: Array<{
+    name: string;
+    role: string;
+    behavior: string;
+  }>;
+  scoring: string;
+  winLoseRules: string[];
+  visualDirection: string;
+  audioDirection?: string;
+  assetBindings: Array<{
+    role: string;
+    sourceAssetId?: string;
+    bundlePath?: string | null;
+    reason: string;
+  }>;
+  runtimeEvents: string[];
+  constraints: string[];
 };
 
 export type AgentAssetMetadata = {

@@ -1,4 +1,4 @@
-import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile } from "@/lib/agent/types";
+import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile, PlannedGameSpec } from "@/lib/agent/types";
 
 type ChatMessage = {
   role: "system" | "user";
@@ -13,6 +13,62 @@ export class OpenAICompatibleClient {
 
   isConfigured() {
     return Boolean(this.apiKey);
+  }
+
+  async planGameSpec(input: AgentGameInput): Promise<PlannedGameSpec> {
+    if (!this.isConfigured()) {
+      throw new Error("OPENAI_API_KEY is not configured.");
+    }
+
+    const messages: ChatMessage[] = [
+      {
+        role: "system",
+        content: [
+          "You are a game design planner for safe static browser games.",
+          "Return only valid JSON.",
+          "Do not generate code in this step.",
+          "Design must be implementable with native HTML, CSS, JavaScript, and Canvas.",
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: JSON.stringify({
+          title: input.title,
+          prompt: input.prompt,
+          genre: input.genre,
+          style: input.style,
+          taskType: input.taskType ?? "create",
+          existingManifest: input.existingFiles?.find((file) => file.path === "manifest.json")?.content,
+          uploadedAssets: input.assets ?? [],
+          requirements: [
+            "Define a concrete playable mini-game, not a generic template.",
+            "Use uploaded asset analysis when useful.",
+            "Include objective, core loop, controls, entities, scoring, win/lose rules, visual direction, audio direction, asset bindings, runtime events, and constraints.",
+            "Runtime events must include GAME_BOOT, GAME_READY, GAME_LOOP_STARTED, GAME_FIRST_RENDER.",
+          ],
+          responseShape: {
+            title: "string",
+            summary: "string",
+            genre: "string",
+            style: "string",
+            objective: "string",
+            coreLoop: ["string"],
+            controls: ["string"],
+            entities: [{ name: "string", role: "string", behavior: "string" }],
+            scoring: "string",
+            winLoseRules: ["string"],
+            visualDirection: "string",
+            audioDirection: "string",
+            assetBindings: [{ role: "string", sourceAssetId: "string", bundlePath: "string", reason: "string" }],
+            runtimeEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
+            constraints: ["string"],
+          },
+        }),
+      },
+    ];
+
+    const parsed = await this.requestJson<Partial<PlannedGameSpec>>(messages);
+    return normalizePlannedGameSpec(parsed, input);
   }
 
   async generateGame(input: AgentGameInput, feedback?: string): Promise<GeneratedGameBundle> {
@@ -38,6 +94,7 @@ export class OpenAICompatibleClient {
           prompt: input.prompt,
           genre: input.genre,
           style: input.style,
+          gameSpec: input.gameSpec,
           requirements: [
             "index.html must include ./style.css and ./main.js",
             "main.js must pass node --check",
@@ -116,4 +173,83 @@ export class OpenAICompatibleClient {
       errors.join("\n"),
     );
   }
+
+  private async requestJson<T>(messages: ChatMessage[]): Promise<T> {
+    const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      signal: AbortSignal.timeout(this.timeoutMs),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages,
+        temperature: 0.25,
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`LLM request failed with status ${response.status}.`);
+    }
+
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+
+    if (!content) {
+      throw new Error("LLM response did not include content.");
+    }
+
+    return JSON.parse(content) as T;
+  }
+}
+
+function normalizePlannedGameSpec(spec: Partial<PlannedGameSpec>, input: AgentGameInput): PlannedGameSpec {
+  return {
+    title: stringOr(spec.title, input.title),
+    summary: stringOr(spec.summary, `${input.title} generated from prompt.`),
+    genre: stringOr(spec.genre, input.genre),
+    style: stringOr(spec.style, input.style),
+    objective: stringOr(spec.objective, "Survive, score points, and restart after game over."),
+    coreLoop: stringArray(spec.coreLoop, ["Move", "Avoid hazards", "Collect points", "Restart after game over"]),
+    controls: stringArray(spec.controls, ["Arrow keys to move", "Restart button"]),
+    entities: Array.isArray(spec.entities) && spec.entities.length > 0
+      ? spec.entities.map((entity) => ({
+          name: stringOr(entity.name, "Entity"),
+          role: stringOr(entity.role, "gameplay"),
+          behavior: stringOr(entity.behavior, "Moves or interacts in the game loop."),
+        }))
+      : [
+          { name: "Player", role: "player", behavior: "Controlled by arrow keys." },
+          { name: "Hazard", role: "enemy", behavior: "Moves toward the player or across the stage." },
+        ],
+    scoring: stringOr(spec.scoring, "Increase score through survival time or collectibles."),
+    winLoseRules: stringArray(spec.winLoseRules, ["Game over when the player collides with a hazard."]),
+    visualDirection: stringOr(spec.visualDirection, `${input.style} visual style.`),
+    audioDirection: typeof spec.audioDirection === "string" ? spec.audioDirection : undefined,
+    assetBindings: Array.isArray(spec.assetBindings)
+      ? spec.assetBindings.map((binding) => ({
+          role: stringOr(binding.role, "reference"),
+          sourceAssetId: typeof binding.sourceAssetId === "string" ? binding.sourceAssetId : undefined,
+          bundlePath: typeof binding.bundlePath === "string" ? binding.bundlePath : undefined,
+          reason: stringOr(binding.reason, "Suggested by asset analysis."),
+        }))
+      : [],
+    runtimeEvents: stringArray(spec.runtimeEvents, ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"]),
+    constraints: stringArray(spec.constraints, [
+      "Use only index.html, main.js, style.css, manifest.json, and assets/*.",
+      "Do not use network, storage APIs, cookies, eval, external scripts, or iframes.",
+    ]),
+  };
+}
+
+function stringOr(value: unknown, fallback: string) {
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function stringArray(value: unknown, fallback: string[]) {
+  return Array.isArray(value) && value.length > 0 ? value.map(String).filter(Boolean) : fallback;
 }

@@ -1,6 +1,7 @@
 import type {
   AgentAssetMetadata,
   GeneratedGameFile,
+  PlannedGameSpec,
   RuntimeReport as AgentRuntimeReport,
 } from "@/lib/agent/types";
 import type { TaskLogEntry } from "@/lib/task-logs";
@@ -19,6 +20,7 @@ export type GameSpec = {
   versionId?: string;
   existingFiles?: GeneratedGameFile[];
   assets: AgentAssetMetadata[];
+  plannedSpec?: PlannedGameSpec;
 };
 
 export type GameManifest = {
@@ -54,6 +56,7 @@ export type GenerationResult = {
   manifestKey?: string;
   storageProvider?: string;
   manifest?: GameManifest;
+  plannedSpec?: PlannedGameSpec;
   runtimeReport?: RuntimeReport;
   logs: TaskLogEvent[];
   generatedFiles: GeneratedGameFile[];

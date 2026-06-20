@@ -110,7 +110,7 @@ function parsePrompt(value: string) {
 function buildReport(logs: Array<{ message: string }>) {
   return {
     safetyCheck: findLast(logs, "Safety check"),
-    sandboxTest: findLast(logs, "Sandbox test"),
+    sandboxTest: findLast(logs, "Runtime test") ?? findLast(logs, "Sandbox test"),
     llm: findLast(logs, "Generated files with OpenAI-compatible LLM") ?? findLast(logs, "template fallback"),
     runtime: findLast(logs, "RuntimeReport"),
   };

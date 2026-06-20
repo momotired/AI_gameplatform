@@ -47,6 +47,35 @@ type TaskLog = {
   data?: unknown;
 };
 
+type AgentNodeTrace = {
+  nodeName: string;
+  status: "running" | "success" | "failed";
+  attempt: number;
+  startedAt: string;
+  endedAt?: string;
+  durationMs?: number;
+  inputSummary?: unknown;
+  outputSummary?: unknown;
+  logs?: string[];
+  toolCalls?: Array<{
+    toolName: string;
+    status: string;
+    durationMs?: number;
+    inputSummary?: unknown;
+    outputSummary?: unknown;
+    error?: string;
+  }>;
+  artifacts?: Array<{
+    name: string;
+    kind: string;
+    path?: string;
+    url?: string;
+    key?: string;
+    summary?: unknown;
+  }>;
+  error?: string;
+};
+
 type RuntimeReportSummary = {
   ok: boolean;
   events?: string[];
@@ -229,6 +258,7 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
         </div>
 
         <RuntimeReportPanel report={latestRuntimeReport(task.logs)} />
+        <AgentTimeline logs={task.logs} />
 
         {task.assets && task.assets.length > 0 ? (
           <div className="mt-5 rounded-lg border border-slate-200 bg-white p-4">
@@ -307,6 +337,52 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           )) : "No logs yet."}
         </div>
       </section>
+    </div>
+  );
+}
+
+function AgentTimeline({ logs }: { logs: TaskLog[] }) {
+  const nodes = agentTimeline(logs);
+  if (nodes.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="mt-5 rounded-lg border border-slate-200 bg-white p-4">
+      <h2 className="text-sm font-bold text-slate-950">Agent Timeline</h2>
+      <div className="mt-3 space-y-2">
+        {nodes.map((node, index) => (
+          <details key={`${node.nodeName}-${node.startedAt}-${index}`} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+              {node.nodeName} · {node.status} · attempt {node.attempt} · {node.durationMs ?? 0}ms
+            </summary>
+            <div className="mt-3 grid gap-3 text-xs lg:grid-cols-2">
+              <JsonBlock title="Input" value={node.inputSummary} />
+              <JsonBlock title="Output" value={node.outputSummary} />
+              <JsonBlock title="Tool calls" value={node.toolCalls ?? []} />
+              <JsonBlock title="Artifacts" value={node.artifacts ?? []} />
+            </div>
+            {node.logs?.length ? (
+              <div className="mt-3 rounded-md bg-white p-3 text-xs text-slate-700">
+                <div className="font-semibold text-slate-500">Logs</div>
+                {node.logs.map((entry, entryIndex) => <div key={`${entry}-${entryIndex}`}>{entry}</div>)}
+              </div>
+            ) : null}
+            {node.error ? <div className="mt-3 rounded-md bg-rose-50 p-3 text-xs text-rose-700">{node.error}</div> : null}
+          </details>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function JsonBlock({ title, value }: { title: string; value: unknown }) {
+  return (
+    <div className="rounded-md bg-white p-3">
+      <div className="font-semibold text-slate-500">{title}</div>
+      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-slate-800">
+        {JSON.stringify(value ?? null, null, 2)}
+      </pre>
     </div>
   );
 }
@@ -451,4 +527,36 @@ function latestRuntimeReport(logs: TaskLog[]) {
     }
   }
   return null;
+}
+
+function agentTimeline(logs: TaskLog[]) {
+  const nodes = new Map<string, AgentNodeTrace>();
+  for (const log of logs) {
+    if (log.stage !== "agent:node" || !log.data || typeof log.data !== "object" || !("node" in log.data)) {
+      continue;
+    }
+    const node = (log.data as { node?: unknown }).node;
+    if (!node || typeof node !== "object" || Array.isArray(node)) {
+      continue;
+    }
+    const trace = node as Partial<AgentNodeTrace>;
+    if (!trace.nodeName || !trace.startedAt) {
+      continue;
+    }
+    nodes.set(`${trace.nodeName}-${trace.startedAt}-${trace.attempt ?? 0}`, {
+      nodeName: trace.nodeName,
+      status: trace.status === "running" || trace.status === "failed" ? trace.status : "success",
+      attempt: typeof trace.attempt === "number" ? trace.attempt : 0,
+      startedAt: trace.startedAt,
+      endedAt: trace.endedAt,
+      durationMs: trace.durationMs,
+      inputSummary: trace.inputSummary,
+      outputSummary: trace.outputSummary,
+      logs: trace.logs,
+      toolCalls: trace.toolCalls,
+      artifacts: trace.artifacts,
+      error: trace.error,
+    });
+  }
+  return Array.from(nodes.values()).sort((left, right) => new Date(left.startedAt).getTime() - new Date(right.startedAt).getTime());
 }

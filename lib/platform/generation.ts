@@ -4,7 +4,7 @@ import { normalizeGeneratedPath } from "@/lib/agent/checker";
 import { OpenAICompatibleClient } from "@/lib/agent/llm-client";
 import type { AgentAssetMetadata, GeneratedGameFile, TaskPayload } from "@/lib/agent/types";
 import { analyzeTaskAssets } from "@/lib/assets";
-import { runGeneration } from "@/lib/creation";
+import { AgentCoordinator } from "@/lib/creation";
 import type { GenerationResult, TaskLogEvent } from "@/lib/creation";
 import type { TaskLogger, TaskProgressUpdate } from "@/lib/creation/ports";
 import { prisma } from "@/lib/db";
@@ -41,7 +41,7 @@ export async function startGeneration(taskId: string) {
     }, "Preparing GenerationRequest in platform layer.");
 
     const request = await buildGenerationRequest(task.id, task.userId, payload, logger);
-    const result = await runGeneration(request, {
+    const result = await AgentCoordinator.run(request, {
       storage: storageService,
       llm: new OpenAICompatibleClient(),
       sandbox: sandboxService,

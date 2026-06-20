@@ -1,10 +1,11 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
-import { checkGeneratedFiles, normalizeGeneratedPath } from "@/lib/agent/checker";
+import { NodeRunner } from "@/lib/agent/node-runner";
+import { normalizeGeneratedPath } from "@/lib/agent/checker";
 import { generateTemplateBundle } from "@/lib/agent/template-agent";
-import type { AgentAssetMetadata, AgentGameInput, GeneratedGameBundle, GeneratedGameFile, RuntimeReport } from "@/lib/agent/types";
+import type { AgentAssetMetadata, AgentGameInput, GeneratedGameBundle, GeneratedGameFile, PlannedGameSpec, RuntimeReport } from "@/lib/agent/types";
+import { AgentRunTrace } from "@/lib/agent/trace";
+import { AgentWorkspace, agentWorkspaceRoot } from "@/lib/agent/workspace";
 import type { GameManifest, GenerationDependencies, GenerationRequest, GenerationResult } from "@/lib/creation";
 import { inferLogLevel, type TaskLogEntry } from "@/lib/task-logs";
 
@@ -12,6 +13,7 @@ const maxAttempts = 2;
 
 type GenerationContext = GenerationDependencies & {
   request: GenerationRequest;
+  trace: AgentRunTrace;
 };
 
 const AgentState = Annotation.Root({
@@ -29,6 +31,10 @@ const AgentState = Annotation.Root({
   description: Annotation<string>({
     value: (_left, right) => right,
     default: () => "",
+  }),
+  plannedSpec: Annotation<PlannedGameSpec | null>({
+    value: (_left, right) => right,
+    default: () => null,
   }),
   logs: Annotation<TaskLogEntry[]>({
     value: (left, right) => [...left, ...right],
@@ -87,7 +93,8 @@ export async function runGeneration(
   request: GenerationRequest,
   dependencies: GenerationDependencies,
 ): Promise<GenerationResult> {
-  const tempDir = path.join(tmpdir(), `gameforge-agent-${request.taskId}`);
+  const tempDir = agentWorkspaceRoot(request.taskId);
+  const trace = new AgentRunTrace(request.taskId);
 
   try {
     await dependencies.logger.progress({
@@ -105,12 +112,14 @@ export async function runGeneration(
       context: {
         ...dependencies,
         request,
+        trace,
       },
       tempDir,
       logs: [],
     });
 
     const entries = await dependencies.logger.entries();
+    trace.finish(!finalState.failed && Boolean(finalState.bundleUrl && finalState.manifestUrl) ? "success" : "failed");
     return {
       success: !finalState.failed && Boolean(finalState.bundleUrl && finalState.manifestUrl),
       description: finalState.description,
@@ -120,6 +129,7 @@ export async function runGeneration(
       manifestKey: finalState.manifestKey || undefined,
       storageProvider: finalState.storageProvider || undefined,
       manifest: parseGameManifest(finalState.files),
+      plannedSpec: finalState.plannedSpec ?? undefined,
       runtimeReport: finalState.runtimeReport ?? undefined,
       logs: entries,
       generatedFiles: finalState.files,
@@ -134,6 +144,7 @@ export async function runGeneration(
       errorMessage: message,
       finishedAt: new Date(),
     }, "LangGraph task failed.");
+    trace.finish("failed");
     return {
       success: false,
       description: "",
@@ -142,37 +153,69 @@ export async function runGeneration(
       errorMessage: message,
     };
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    if (process.env.KEEP_AGENT_WORKSPACE !== "true") {
+      await new AgentWorkspace(tempDir, dependencies.logger, dependencies.sandbox).remove();
+    }
   }
 }
 
 function createAgentGraph() {
+  const wrap = <T extends Partial<AgentGraphState>>(nodeName: string, handler: (state: AgentGraphState) => Promise<T>) => {
+    return async (state: AgentGraphState) => {
+      const runner = new NodeRunner({ trace: state.context.trace, logger: state.context.logger });
+      return runner.run(
+        {
+          nodeName,
+          attempt: state.attempt,
+          inputSummary: summarizeStateForNode(state),
+        },
+        () => handler(state),
+      );
+    };
+  };
+
   return new StateGraph(AgentState)
-    .addNode("plan", planNode)
-    .addNode("analyzeAssets", analyzeAssetsNode)
-    .addNode("generateFiles", generateFilesNode)
-    .addNode("loadExistingVersion", loadExistingVersionNode)
-    .addNode("writeTempFiles", writeTempFilesNode)
-    .addNode("safetyCheck", safetyCheckNode)
-    .addNode("sandboxTest", sandboxTestNode)
-    .addNode("fixFiles", fixFilesNode)
-    .addNode("packageBundle", packageBundleNode)
-    .addNode("markFailed", markFailedNode)
-    .addEdge(START, "plan")
-    .addEdge("plan", "analyzeAssets")
-    .addConditionalEdges("analyzeAssets", (state) => (state.context.request.spec.taskType === "edit" ? "loadExistingVersion" : "generateFiles"))
-    .addEdge("loadExistingVersion", "generateFiles")
-    .addEdge("generateFiles", "writeTempFiles")
-    .addEdge("writeTempFiles", "safetyCheck")
-    .addConditionalEdges("safetyCheck", routeAfterSafetyCheck)
-    .addConditionalEdges("sandboxTest", routeAfterSandboxTest)
+    .addNode("brainstormNode", wrap("brainstormNode", brainstormNode))
+    .addNode("analyzeAssets", wrap("analyzeAssets", analyzeAssetsNode))
+    .addNode("designGameSpecNode", wrap("designGameSpecNode", designGameSpecNode))
+    .addNode("generateCodeNode", wrap("generateCodeNode", generateCodeNode))
+    .addNode("loadExistingVersion", wrap("loadExistingVersion", loadExistingVersionNode))
+    .addNode("writeTempFiles", wrap("writeTempFiles", writeTempFilesNode))
+    .addNode("safetyCheckNode", wrap("safetyCheckNode", safetyCheckNode))
+    .addNode("testRuntimeNode", wrap("testRuntimeNode", testRuntimeNode))
+    .addNode("fixFiles", wrap("fixFiles", fixFilesNode))
+    .addNode("packageArtifactNode", wrap("packageArtifactNode", packageArtifactNode))
+    .addNode("markFailed", wrap("markFailed", markFailedNode))
+    .addEdge(START, "brainstormNode")
+    .addEdge("brainstormNode", "analyzeAssets")
+    .addEdge("analyzeAssets", "designGameSpecNode")
+    .addConditionalEdges("designGameSpecNode", (state) => (state.context.request.spec.taskType === "edit" ? "loadExistingVersion" : "generateCodeNode"))
+    .addEdge("loadExistingVersion", "generateCodeNode")
+    .addEdge("generateCodeNode", "writeTempFiles")
+    .addEdge("writeTempFiles", "safetyCheckNode")
+    .addConditionalEdges("safetyCheckNode", routeAfterSafetyCheck)
+    .addConditionalEdges("testRuntimeNode", routeAfterRuntimeTest)
     .addEdge("fixFiles", "writeTempFiles")
-    .addEdge("packageBundle", END)
+    .addEdge("packageArtifactNode", END)
     .addEdge("markFailed", END)
     .compile();
 }
 
-async function planNode(state: AgentGraphState) {
+function summarizeStateForNode(state: AgentGraphState) {
+  return {
+    taskId: state.taskId,
+    taskType: state.context.request.spec.taskType,
+    title: state.context.request.spec.title,
+    attempt: state.attempt,
+    fileCount: state.files.length,
+    errors: state.errors.slice(0, 6),
+    hasPlannedSpec: Boolean(state.plannedSpec),
+    bundleUrl: state.bundleUrl || undefined,
+    manifestUrl: state.manifestUrl || undefined,
+  };
+}
+
+async function brainstormNode(state: AgentGraphState) {
   const spec = state.context.request.spec;
 
   const input: AgentGameInput = {
@@ -191,9 +234,9 @@ async function planNode(state: AgentGraphState) {
 
   await state.context.logger.progress({
     status: "planning",
-    currentStep: "plan",
+    currentStep: "brainstormNode",
     progress: 10,
-  }, `Planning ${input.taskType} request with ${input.assets?.length ?? 0} uploaded asset(s).`);
+  }, `Brainstorm Agent prepared ${input.taskType} request with ${input.assets?.length ?? 0} uploaded asset(s).`);
 
   return { input };
 }
@@ -213,14 +256,45 @@ async function analyzeAssetsNode(state: AgentGraphState) {
     status: "planning",
     currentStep: "analyzeAssets",
     progress: 16,
-  }, `Using ${assetCount} analyzed uploaded asset(s).`);
+  }, `Asset Agent is using ${assetCount} analyzed uploaded asset(s).`);
 
   await state.context.logger.progress({
     currentStep: "analyzeAssets",
     progress: 22,
-  }, "Asset analysis is attached to GenerationRequest.");
+  }, "Asset Agent attached analysis to GenerationRequest.");
 
   return { input: existingInput };
+}
+
+async function designGameSpecNode(state: AgentGraphState) {
+  const input = state.input;
+  if (!input) {
+    return { errors: ["Agent input is missing."], failed: true };
+  }
+
+  await state.context.logger.progress({
+    status: "planning",
+    currentStep: "designGameSpecNode",
+    progress: input.taskType === "edit" ? 24 : 20,
+  }, "Game Designer Agent is producing structured GameSpec.");
+
+  const plannedSpec = await planGameSpec(state.context, input);
+  await state.context.logger.event("designGameSpecNode", "GameSpec planned.", "info", {
+    title: plannedSpec.title,
+    objective: plannedSpec.objective,
+    coreLoop: plannedSpec.coreLoop,
+    controls: plannedSpec.controls,
+    entities: plannedSpec.entities,
+    assetBindings: plannedSpec.assetBindings,
+  });
+
+  return {
+    plannedSpec,
+    input: {
+      ...input,
+      gameSpec: plannedSpec,
+    },
+  };
 }
 
 async function loadExistingVersionNode(state: AgentGraphState) {
@@ -246,12 +320,13 @@ async function loadExistingVersionNode(state: AgentGraphState) {
     style: spec.style,
     existingFiles: spec.existingFiles,
     gameId: spec.gameId,
+    gameSpec: state.plannedSpec ?? undefined,
   };
 
   return { files: spec.existingFiles, input, gameId: spec.gameId };
 }
 
-async function generateFilesNode(state: AgentGraphState) {
+async function generateCodeNode(state: AgentGraphState) {
   const input = state.input;
   if (!input) {
     return { errors: ["Agent input is missing."], failed: true };
@@ -259,9 +334,9 @@ async function generateFilesNode(state: AgentGraphState) {
 
   await state.context.logger.progress({
     status: "generating",
-    currentStep: "generateFiles",
+    currentStep: "generateCodeNode",
     progress: input.taskType === "edit" ? 30 : 25,
-  }, input.taskType === "edit" ? "Applying edit instruction with LangGraph." : "Generating static game files with LangGraph.");
+  }, input.taskType === "edit" ? "Code Agent is applying edit instruction." : "Code Agent is generating static game files.");
 
   let bundle: GeneratedGameBundle;
   try {
@@ -269,80 +344,108 @@ async function generateFilesNode(state: AgentGraphState) {
   } catch (error) {
     await state.context.logger.progress(
       {},
-      `LLM generation failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      `Code Agent generation failed: ${error instanceof Error ? error.message : "unknown error"}`,
     );
     throw error;
   }
   for (const log of bundle.logs) {
-    await state.context.logger.event("generateFiles", log);
+    await state.context.logger.event("generateCodeNode", log);
   }
-  await state.context.logger.event("generateFiles", "Generated file set received.");
+  await state.context.logger.event("generateCodeNode", "Generated file set received.");
   return {
     files: bundle.files,
     description: bundle.description,
-    logs: bundle.logs,
+    traceLogs: bundle.logs,
   };
 }
 
 async function writeTempFilesNode(state: AgentGraphState) {
-  await writeTempFiles(state.tempDir, {
-    description: state.description,
-    files: state.files,
-    logs: [],
-  });
+  const workspace = new AgentWorkspace(state.tempDir, state.context.logger, state.context.sandbox);
+  await workspace.writeFiles(state.files);
 
   await state.context.logger.progress({
     currentStep: "writeTempFiles",
     progress: 45,
   }, "Wrote generated files to temporary workspace.");
 
-  return {};
+  return {
+    errors: state.errors,
+    traceLogs: [`Wrote ${state.files.length} files to agent workspace.`],
+    toolCalls: workspace.toolCalls,
+    artifacts: state.files.map((file) => ({
+      name: normalizeGeneratedPath(file.path),
+      kind: "file" as const,
+      path: path.join(state.tempDir, normalizeGeneratedPath(file.path)),
+      summary: { bytes: Buffer.byteLength(file.content) },
+    })),
+  };
 }
 
 async function safetyCheckNode(state: AgentGraphState) {
   await state.context.logger.progress({
     status: "checking",
-    currentStep: "safetyCheck",
+    currentStep: "safetyCheckNode",
     progress: 58,
     attemptCount: state.attempt,
-  }, "Running safety checks.");
+  }, "Test Agent is running safety checks.");
 
-  const result = await checkGeneratedFiles(state.files);
+  const workspace = new AgentWorkspace(state.tempDir, state.context.logger, state.context.sandbox);
+  const result = await workspace.runStaticCheck(state.files);
   if (!result.ok) {
     await state.context.logger.event("safetyCheck", `Safety check failed: ${result.errors.join("; ")}`);
-    return { errors: result.errors };
+    return {
+      errors: result.errors,
+      toolCalls: workspace.toolCalls,
+      artifacts: [{ name: "static-check", kind: "other" as const, summary: result }],
+    };
   }
 
   await state.context.logger.event("safetyCheck", "Safety check passed: required files, manifest, script references, path whitelist, forbidden patterns, and node --check are valid.");
-  return { errors: [] };
+  return {
+    errors: [],
+    toolCalls: workspace.toolCalls,
+    artifacts: [{ name: "static-check", kind: "other" as const, summary: result }],
+  };
 }
 
-async function sandboxTestNode(state: AgentGraphState) {
+async function testRuntimeNode(state: AgentGraphState) {
   await state.context.logger.progress({
     status: "testing",
-    currentStep: "sandboxTest",
+    currentStep: "testRuntimeNode",
     progress: 70,
-  }, "Running local sandbox checks.");
+  }, "Test Agent is running browser runtime checks.");
 
-  const result = await state.context.sandbox.test(state.files, state.tempDir);
+  const workspace = new AgentWorkspace(state.tempDir, state.context.logger, state.context.sandbox);
+  const result = await workspace.runBrowserProbe(state.files);
   if (result.runtimeReport) {
-    await state.context.logger.event("sandboxTest", "RuntimeReport", "info", {
+    await state.context.logger.event("testRuntimeNode", "RuntimeReport", "info", {
       runtimeReport: summarizeRuntimeReport(result.runtimeReport),
     });
   }
   if (!result.ok) {
-    await state.context.logger.event("sandboxTest", `Sandbox test failed: ${result.errors.join("; ")}`);
+    await state.context.logger.event("testRuntimeNode", `Runtime test failed: ${result.errors.join("; ")}`);
     return {
       errors: [
         ...result.errors,
         result.runtimeReport ? `RuntimeReport JSON: ${JSON.stringify(summarizeRuntimeReport(result.runtimeReport))}` : "",
       ].filter(Boolean),
       runtimeReport: result.runtimeReport ?? null,
+      toolCalls: workspace.toolCalls,
+      artifacts: result.runtimeReport
+        ? [{ name: "runtime-report", kind: "runtime-report" as const, summary: summarizeRuntimeReport(result.runtimeReport) }]
+        : [],
     };
   }
 
-  await state.context.logger.event("sandboxTest", "Sandbox test passed: LocalSandboxService completed static and browser runtime checks.");
-  return { errors: [], runtimeReport: result.runtimeReport ?? null };
+  await state.context.logger.event("testRuntimeNode", "Runtime test passed: LocalSandboxService completed browser runtime checks.");
+  return {
+    errors: [],
+    runtimeReport: result.runtimeReport ?? null,
+    toolCalls: workspace.toolCalls,
+    artifacts: result.runtimeReport
+      ? [{ name: "runtime-report", kind: "runtime-report" as const, summary: summarizeRuntimeReport(result.runtimeReport) }]
+      : [],
+  };
 }
 
 async function fixFilesNode(state: AgentGraphState) {
@@ -389,18 +492,27 @@ async function fixFilesNode(state: AgentGraphState) {
   for (const log of bundle.logs) {
     await state.context.logger.event("fixFiles", log, inferLogLevel(log));
   }
+  const workspace = new AgentWorkspace(state.tempDir, state.context.logger, state.context.sandbox);
+  await workspace.applyPatch(bundle.files);
   await state.context.logger.event("fixFiles", "Fix file set received.");
 
   return {
     attempt: nextAttempt,
     files: bundle.files,
     description: bundle.description,
-    logs: bundle.logs,
+    traceLogs: bundle.logs,
     errors: [],
+    toolCalls: workspace.toolCalls,
+    artifacts: bundle.files.map((file) => ({
+      name: normalizeGeneratedPath(file.path),
+      kind: "file" as const,
+      path: path.join(state.tempDir, normalizeGeneratedPath(file.path)),
+      summary: { bytes: Buffer.byteLength(file.content), fixAttempt: nextAttempt },
+    })),
   };
 }
 
-async function packageBundleNode(state: AgentGraphState) {
+async function packageArtifactNode(state: AgentGraphState) {
   const input = state.input;
   if (!input) {
     throw new Error("Cannot package without input.");
@@ -408,9 +520,9 @@ async function packageBundleNode(state: AgentGraphState) {
 
   await state.context.logger.progress({
     status: "packaging",
-    currentStep: "packageBundle",
+    currentStep: "packageArtifactNode",
     progress: 86,
-  }, "Packaging bundle into StorageService.");
+  }, "Publisher Agent is packaging artifact into StorageService.");
 
   const slug = slugify(input.title);
   const baseKey = `games/generated/${state.taskId}-${slug}`;
@@ -439,9 +551,9 @@ async function packageBundleNode(state: AgentGraphState) {
   const assetCopyLogs = await copyBoundAssetsToBundle(state.context, state.files, input.assets ?? [], baseKey);
   if (assetCopyLogs.length > 0) {
     for (const log of assetCopyLogs) {
-      await state.context.logger.event("packageBundle", log);
+      await state.context.logger.event("packageArtifactNode", log);
     }
-    await state.context.logger.event("packageBundle", "Copied bound uploaded assets into game bundle.");
+    await state.context.logger.event("packageArtifactNode", "Copied bound uploaded assets into game bundle.");
   }
 
   if (!bundleUrl || !manifestUrl || !bundleKey || !manifestKey) {
@@ -450,7 +562,7 @@ async function packageBundleNode(state: AgentGraphState) {
 
   await state.context.logger.progress({
     status: "packaging",
-    currentStep: "packageBundle",
+    currentStep: "packageArtifactNode",
     progress: 92,
     bundleUrl,
     bundleKey,
@@ -465,6 +577,10 @@ async function packageBundleNode(state: AgentGraphState) {
     manifestUrl,
     manifestKey,
     storageProvider,
+    artifacts: [
+      { name: "bundle", kind: "bundle" as const, url: bundleUrl, key: bundleKey },
+      { name: "manifest", kind: "manifest" as const, url: manifestUrl, key: manifestKey },
+    ],
   };
 }
 
@@ -482,7 +598,7 @@ async function markFailedNode(state: AgentGraphState) {
 
 function routeAfterSafetyCheck(state: AgentGraphState) {
   if (state.errors.length === 0) {
-    return "sandboxTest";
+    return "testRuntimeNode";
   }
 
   if (state.attempt < maxAttempts) {
@@ -492,9 +608,9 @@ function routeAfterSafetyCheck(state: AgentGraphState) {
   return "markFailed";
 }
 
-function routeAfterSandboxTest(state: AgentGraphState) {
+function routeAfterRuntimeTest(state: AgentGraphState) {
   if (state.errors.length === 0) {
-    return "packageBundle";
+    return "packageArtifactNode";
   }
 
   if (state.attempt < maxAttempts) {
@@ -535,23 +651,25 @@ async function generateBundle(
   };
 }
 
-function allowTemplateFallback(context: GenerationContext) {
-  return context.allowTemplateFallback ?? !context.llm.isConfigured();
+async function planGameSpec(context: GenerationContext, input: AgentGameInput): Promise<PlannedGameSpec> {
+  if (context.llm.isConfigured()) {
+    try {
+      return await context.llm.planGameSpec(input);
+    } catch (error) {
+      if (!allowTemplateFallback(context)) {
+        throw error;
+      }
+      await context.logger.event("planGameSpec", `LLM GameSpec planning failed: ${error instanceof Error ? error.message : "unknown error"}`, "warn");
+    }
+  }
+
+  const fallback = buildFallbackGameSpec(input);
+  await context.logger.event("planGameSpec", "Using controlled fallback GameSpec.", "warn", fallback);
+  return fallback;
 }
 
-async function writeTempFiles(tempDir: string, bundle: GeneratedGameBundle) {
-  await rm(tempDir, { recursive: true, force: true });
-  await mkdir(tempDir, { recursive: true });
-
-  for (const file of bundle.files) {
-    const normalizedPath = normalizeGeneratedPath(file.path);
-    const fullPath = path.join(tempDir, normalizedPath);
-    if (!fullPath.startsWith(tempDir)) {
-      throw new Error(`Unsafe temp path: ${file.path}`);
-    }
-    await mkdir(path.dirname(fullPath), { recursive: true });
-    await writeFile(fullPath, file.content);
-  }
+function allowTemplateFallback(context: GenerationContext) {
+  return context.allowTemplateFallback ?? !context.llm.isConfigured();
 }
 
 async function copyBoundAssetsToBundle(context: GenerationContext, files: GeneratedGameFile[], assets: AgentAssetMetadata[], baseKey: string) {
@@ -597,6 +715,58 @@ async function copyBoundAssetsToBundle(context: GenerationContext, files: Genera
   }
 
   return logs;
+}
+
+function buildFallbackGameSpec(input: AgentGameInput): PlannedGameSpec {
+  const imageAsset = input.assets?.find((asset) => asset.type === "image" && asset.bundlePath);
+  const audioAsset = input.assets?.find((asset) => asset.type === "audio" && asset.bundlePath);
+  const assetBindings: PlannedGameSpec["assetBindings"] = [];
+  if (imageAsset) {
+    assetBindings.push({
+      role: "player_sprite",
+      sourceAssetId: imageAsset.id,
+      bundlePath: imageAsset.bundlePath,
+      reason: imageAsset.analysis?.summary ?? "Image asset can represent the player.",
+    });
+  }
+  if (audioAsset) {
+    assetBindings.push({
+      role: audioAsset.analysis?.possibleUsage?.includes("background_music") ? "background_music" : "sound_effect",
+      sourceAssetId: audioAsset.id,
+      bundlePath: audioAsset.bundlePath,
+      reason: audioAsset.analysis?.summary ?? "Audio asset can be used for game feedback.",
+    });
+  }
+
+  return {
+    title: input.title,
+    summary: `${input.title} is a ${input.genre} mini-game based on the user's prompt.`,
+    genre: input.genre,
+    style: input.style,
+    objective: input.genre === "collect"
+      ? "Collect targets while avoiding hazards before time runs out."
+      : input.genre === "shooter"
+        ? "Move, shoot enemies, and survive as long as possible."
+        : "Survive by dodging hazards and collecting score items.",
+    coreLoop: ["Read input", "Move player", "Spawn hazards or targets", "Update score", "Render frame", "Handle game over and restart"],
+    controls: input.genre === "shooter" ? ["Arrow keys to move", "Space to shoot", "Restart button"] : ["Arrow keys to move", "Restart button"],
+    entities: [
+      { name: "Player", role: "player", behavior: "Controlled by keyboard input inside the canvas." },
+      { name: "Hazard", role: "enemy", behavior: "Moves through the playfield and ends the game on collision." },
+      { name: "Score Item", role: "collectible", behavior: "Can be collected for points when relevant to the genre." },
+    ],
+    scoring: "Award points for survival time, collectibles, or defeated enemies.",
+    winLoseRules: ["Game over on collision with an enemy or hazard.", "Restart resets score, entities, timers, and runtime state."],
+    visualDirection: `Use a readable ${input.style} style with strong contrast and nonblank first render.`,
+    audioDirection: audioAsset ? "Use uploaded audio as optional background music or sound effect if referenced in manifest." : undefined,
+    assetBindings,
+    runtimeEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
+    constraints: [
+      "Only generate index.html, main.js, style.css, manifest.json, and assets/* references.",
+      "Do not use network APIs, browser storage, cookies, eval, external scripts, or iframes.",
+      "The first rendered frame must contain visible nonblank canvas or page content.",
+    ],
+  };
 }
 
 function parseManifestAssetBindings(content: string) {

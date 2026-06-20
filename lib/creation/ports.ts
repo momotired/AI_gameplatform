@@ -22,6 +22,7 @@ export type TaskProgressUpdate = {
 
 export interface LLMProvider {
   isConfigured(): boolean;
+  planGameSpec(input: AgentGameInput): Promise<NonNullable<AgentGameInput["gameSpec"]>>;
   generateGame(input: AgentGameInput, feedback?: string): Promise<GeneratedGameBundle>;
   fixGame(
     input: AgentGameInput,

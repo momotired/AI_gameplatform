@@ -1,4 +1,5 @@
-export { runGeneration } from "@/lib/agent/runner";
+export { AgentCoordinator } from "@/lib/agent/coordinator";
+export type { AgentCoordinatorRunOptions } from "@/lib/agent/coordinator";
 export type {
   AssetAnalysis,
   GameManifest,

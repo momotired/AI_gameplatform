@@ -1,1 +1,1 @@
-export { runGeneration } from "@/lib/agent/runner";
+export { AgentCoordinator } from "@/lib/agent/coordinator";
