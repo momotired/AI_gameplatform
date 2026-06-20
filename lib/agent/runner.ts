@@ -343,6 +343,8 @@ async function designGameSpecNode(state: AgentGraphState) {
     plannedSpec,
     input: {
       ...input,
+      genre: plannedSpec.genre,
+      style: plannedSpec.style,
       gameSpec: plannedSpec,
     },
   };
@@ -367,8 +369,8 @@ async function loadExistingVersionNode(state: AgentGraphState) {
     ...(state.input as AgentGameInput),
     title: spec.title,
     prompt: spec.prompt,
-    genre: spec.genre,
-    style: spec.style,
+    genre: state.plannedSpec?.genre ?? state.input?.genre ?? spec.genre,
+    style: state.plannedSpec?.style ?? state.input?.style ?? spec.style,
     existingFiles: spec.existingFiles,
     gameId: spec.gameId,
     gameSpec: state.plannedSpec ?? undefined,
@@ -881,6 +883,8 @@ async function copyBoundAssetsToBundle(context: GenerationContext, files: Genera
 }
 
 function buildFallbackGameSpec(input: AgentGameInput): PlannedGameSpec {
+  const genre = input.genre ?? inferGenreLabel(input.prompt);
+  const style = input.style ?? inferStyleLabel(input.prompt);
   const imageAsset = input.assets?.find((asset) => asset.type === "image" && asset.bundlePath);
   const audioAsset = input.assets?.find((asset) => asset.type === "audio" && asset.bundlePath);
   const assetBindings: PlannedGameSpec["assetBindings"] = [];
@@ -904,15 +908,17 @@ function buildFallbackGameSpec(input: AgentGameInput): PlannedGameSpec {
   return {
     schemaVersion: "gameforge.gamespec.v1",
     title: input.title,
-    description: `${input.title} is a ${input.genre} mini-game based on the user's prompt.`,
-    genre: input.genre,
-    style: input.style,
-    coreLoop: input.genre === "collect"
+    description: `${input.title} is a ${genre} mini-game based on the user's prompt.`,
+    genre,
+    style,
+    coreLoop: genre === "collector"
       ? "Collect targets while avoiding hazards before time runs out."
-      : input.genre === "shooter"
+      : genre === "shooter"
         ? "Move, shoot enemies, and survive as long as possible."
+        : genre === "platformer"
+          ? "Run, jump between platforms, collect rewards, avoid hazards, and reach the goal."
         : "Survive by dodging hazards and collecting score items.",
-    controls: input.genre === "shooter" ? ["Arrow keys to move", "Space to shoot", "Restart button"] : ["Arrow keys to move", "Restart button"],
+    controls: genre === "shooter" ? ["Arrow keys to move", "Space to shoot", "Restart button"] : ["Arrow keys to move", "Restart button"],
     entities: [
       { id: "player", type: "player", behavior: "Controlled by keyboard input inside the canvas." },
       { id: "hazard", type: "enemy", behavior: "Moves through the playfield and ends the game on collision." },
@@ -930,6 +936,24 @@ function buildFallbackGameSpec(input: AgentGameInput): PlannedGameSpec {
       mustRenderWithinMs: 2000,
     },
   };
+}
+
+function inferGenreLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("platform") || value.includes("mario") || value.includes("跳跃") || value.includes("闯关")) return "platformer";
+  if (value.includes("shoot") || value.includes("射击")) return "shooter";
+  if (value.includes("collect") || value.includes("收集") || value.includes("金币")) return "collector";
+  if (value.includes("puzzle") || value.includes("解谜")) return "puzzle";
+  return "custom";
+}
+
+function inferStyleLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("pixel") || value.includes("像素")) return "pixel";
+  if (value.includes("neon") || value.includes("霓虹")) return "neon";
+  if (value.includes("cartoon") || value.includes("卡通")) return "cartoon";
+  if (value.includes("fantasy") || value.includes("奇幻")) return "fantasy";
+  return "auto";
 }
 
 function parseManifestAssetBindings(content: string) {

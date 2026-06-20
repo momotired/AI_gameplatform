@@ -3,8 +3,8 @@ export type AgentGameInput = {
   userId: string;
   title: string;
   prompt: string;
-  genre: string;
-  style: string;
+  genre?: string;
+  style?: string;
   taskType?: "create" | "edit";
   gameId?: string;
   versionId?: string;
@@ -78,8 +78,8 @@ export type RuntimeReport = {
 export type TaskPayload = {
   title: string;
   prompt: string;
-  genre: string;
-  style: string;
+  genre?: string;
+  style?: string;
   taskType?: "create" | "edit";
   gameId?: string;
   versionId?: string;

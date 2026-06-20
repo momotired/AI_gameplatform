@@ -173,17 +173,18 @@ async function persistCreatedGame(
   result: GenerationResult,
 ) {
   const displayUrls = displayArtifactUrls(result);
+  const metadata = inferredGameMetadata(payload, result);
   const game = await prisma.game.create({
     data: {
       creatorId: userId,
       title: payload.title,
       description: result.description || `${payload.title} generated from prompt.`,
       prompt: payload.prompt,
-      genre: payload.genre,
-      style: payload.style,
+      genre: metadata.genre,
+      style: metadata.style,
       status: "draft",
       sourceType: "generated",
-      tags: JSON.stringify(["generated", payload.genre, payload.style]),
+      tags: JSON.stringify(["generated", metadata.genre, metadata.style]),
       bundleUrl: displayUrls.bundleUrl,
       manifestUrl: displayUrls.manifestUrl,
       gameSpecUrl: displayUrls.gameSpecUrl,
@@ -236,6 +237,7 @@ async function persistEditedVersion(
   result: GenerationResult,
 ) {
   const displayUrls = displayArtifactUrls(result);
+  const metadata = inferredGameMetadata(payload, result);
   const existingCount = await prisma.gameVersion.count({
     where: { gameId: payload.gameId },
   });
@@ -274,6 +276,8 @@ async function persistEditedVersion(
       storageProvider: result.storageProvider ?? storageService.getProvider(),
       currentVersionId: version.id,
       description: result.description || undefined,
+      genre: metadata.genre,
+      style: metadata.style,
     },
   });
 
@@ -292,6 +296,21 @@ function displayArtifactUrls(result: GenerationResult) {
     gameSpecUrl: artifactDisplayUrl({ key: result.gameSpecKey, url: result.gameSpecUrl }),
     editSpecUrl: artifactDisplayUrl({ key: result.editSpecKey, url: result.editSpecUrl }),
   };
+}
+
+function inferredGameMetadata(payload: TaskPayload, result: GenerationResult) {
+  return {
+    genre: cleanMetadata(result.plannedSpec?.genre) ?? cleanMetadata(payload.genre) ?? "custom",
+    style: cleanMetadata(result.plannedSpec?.style) ?? cleanMetadata(payload.style) ?? "auto",
+  };
+}
+
+function cleanMetadata(value?: string | null) {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed === "auto") {
+    return undefined;
+  }
+  return trimmed.slice(0, 80);
 }
 
 type FailureUpdate = {
@@ -484,8 +503,8 @@ function parseTaskPayload(value: string): TaskPayload {
     return {
       title: parsed.title || "Untitled Game",
       prompt: parsed.prompt || parsed.instruction || value,
-      genre: parsed.genre || "dodge",
-      style: parsed.style || "pixel",
+      genre: typeof parsed.genre === "string" && parsed.genre.trim() ? parsed.genre.trim() : undefined,
+      style: typeof parsed.style === "string" && parsed.style.trim() ? parsed.style.trim() : undefined,
       taskType: parsed.taskType === "edit" ? "edit" : "create",
       gameId: parsed.gameId,
       versionId: parsed.versionId,
@@ -497,8 +516,8 @@ function parseTaskPayload(value: string): TaskPayload {
     return {
       title: "Untitled Game",
       prompt: value,
-      genre: "dodge",
-      style: "pixel",
+      genre: undefined,
+      style: undefined,
       taskType: "create",
     };
   }

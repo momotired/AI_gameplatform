@@ -37,13 +37,14 @@ export class OpenAICompatibleClient {
         content: JSON.stringify({
           title: input.title,
           prompt: input.prompt,
-          genre: input.genre,
-          style: input.style,
+          genreHint: input.genre,
+          styleHint: input.style,
           taskType: input.taskType ?? "create",
           existingManifest: input.existingFiles?.find((file) => file.path === "manifest.json")?.content,
           uploadedAssets: input.assets ?? [],
           requirements: [
             "Define a concrete playable mini-game, not a generic template.",
+            "Infer concise free-text genre and style labels from the title, prompt, and uploaded assets. Do not restrict them to a preset list.",
             "Use uploaded asset analysis when useful.",
             "Include objective, core loop, controls, entities, scoring, win/lose rules, visual direction, audio direction, asset bindings, runtime events, and constraints.",
             "Runtime events must include GAME_BOOT, GAME_READY, GAME_LOOP_STARTED, GAME_FIRST_RENDER.",
@@ -98,8 +99,8 @@ export class OpenAICompatibleClient {
         content: JSON.stringify({
           title: input.title,
           prompt: input.prompt,
-          genre: input.genre,
-          style: input.style,
+          inferredGenre: input.gameSpec?.genre ?? input.genre,
+          inferredStyle: input.gameSpec?.style ?? input.style,
           gameSpec: input.gameSpec,
           requirements: [
             "index.html must include ./style.css and ./main.js",
@@ -221,8 +222,8 @@ function normalizePlannedGameSpec(spec: Partial<PlannedGameSpec>, input: AgentGa
     schemaVersion: "gameforge.gamespec.v1",
     title: stringOr(spec.title, input.title),
     description: stringOr(spec.description, `${input.title} generated from prompt.`),
-    genre: stringOr(spec.genre, input.genre),
-    style: stringOr(spec.style, input.style),
+    genre: stringOr(spec.genre, input.genre ?? inferGenreLabel(input.prompt)),
+    style: stringOr(spec.style, input.style ?? inferStyleLabel(input.prompt)),
     coreLoop: typeof spec.coreLoop === "string" ? spec.coreLoop : stringArray(spec.coreLoop, ["Move", "Avoid hazards", "Collect points", "Restart after game over"]).join(" -> "),
     controls: stringArray(spec.controls, ["Arrow keys to move", "Restart button"]),
     entities: Array.isArray(spec.entities) && spec.entities.length > 0
@@ -264,6 +265,24 @@ function normalizePlannedGameSpec(spec: Partial<PlannedGameSpec>, input: AgentGa
 
 function stringOr(value: unknown, fallback: string) {
   return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function inferGenreLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("platform") || value.includes("mario") || value.includes("跳跃") || value.includes("闯关")) return "platformer";
+  if (value.includes("shoot") || value.includes("射击")) return "shooter";
+  if (value.includes("collect") || value.includes("收集")) return "collector";
+  if (value.includes("puzzle") || value.includes("解谜")) return "puzzle";
+  return "custom";
+}
+
+function inferStyleLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("pixel") || value.includes("像素")) return "pixel";
+  if (value.includes("neon") || value.includes("霓虹")) return "neon";
+  if (value.includes("cartoon") || value.includes("卡通")) return "cartoon";
+  if (value.includes("fantasy") || value.includes("奇幻")) return "fantasy";
+  return "auto";
 }
 
 function stringArray(value: unknown, fallback: string[]) {

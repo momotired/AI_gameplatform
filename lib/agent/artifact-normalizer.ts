@@ -51,7 +51,7 @@ function normalizeManifest(
     },
     assets: normalizeAssets(manifest?.assets, input),
     controls: Array.isArray(manifest?.controls) && manifest.controls.length ? manifest.controls.map(String) : gameSpec.controls,
-    tags: Array.isArray(manifest?.tags) && manifest.tags.length ? manifest.tags.map(String) : ["generated", input.genre, input.style],
+    tags: Array.isArray(manifest?.tags) && manifest.tags.length ? manifest.tags.map(String) : ["generated", gameSpec.genre, gameSpec.style],
     runtimeProtocol: {
       requiredEvents: uniqueStrings([...(manifest?.runtimeProtocol?.requiredEvents ?? []), ...requiredEvents]),
     },
@@ -89,8 +89,8 @@ function fallbackGameSpec(input: AgentGameInput, description: string): GameSpecV
     schemaVersion: "gameforge.gamespec.v1",
     title: input.title,
     description: description || `${input.title} generated from prompt.`,
-    genre: input.genre,
-    style: input.style,
+    genre: input.genre ?? inferGenreLabel(input.prompt),
+    style: input.style ?? inferStyleLabel(input.prompt),
     coreLoop: "Move the player, collect score, avoid hazards, and restart after game over.",
     controls: ["Arrow keys to move", "Restart button"],
     entities: [
@@ -163,6 +163,24 @@ function readJson<T>(content?: string) {
 
 function stringOr(value: unknown, fallback: string) {
   return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function inferGenreLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("platform") || value.includes("mario") || value.includes("跳跃") || value.includes("闯关")) return "platformer";
+  if (value.includes("shoot") || value.includes("射击")) return "shooter";
+  if (value.includes("collect") || value.includes("收集")) return "collector";
+  if (value.includes("puzzle") || value.includes("解谜")) return "puzzle";
+  return "custom";
+}
+
+function inferStyleLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("pixel") || value.includes("像素")) return "pixel";
+  if (value.includes("neon") || value.includes("霓虹")) return "neon";
+  if (value.includes("cartoon") || value.includes("卡通")) return "cartoon";
+  if (value.includes("fantasy") || value.includes("奇幻")) return "fantasy";
+  return "auto";
 }
 
 function uniqueStrings(values: unknown[]) {

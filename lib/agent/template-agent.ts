@@ -5,7 +5,9 @@ import type { GameSpecV1 } from "@/lib/contracts/game-spec";
 
 export function generateTemplateBundle(input: AgentGameInput, feedback?: string): GeneratedGameBundle {
   const safeTitle = escapeHtml(input.title);
-  const description = `${input.title} is a generated ${input.genre} game in ${input.style} style.`;
+  const genre = input.genre ?? inferGenreLabel(input.prompt);
+  const style = input.style ?? inferStyleLabel(input.prompt);
+  const description = `${input.title} is a generated ${genre} game in ${style} style.`;
   const gameSpec = input.gameSpec ?? fallbackGameSpec(input, description);
   const editSpec = buildEditSpec();
   const imageAsset = input.assets?.find((asset) => asset.type === "image" && asset.bundlePath);
@@ -41,7 +43,7 @@ export function generateTemplateBundle(input: AgentGameInput, feedback?: string)
     },
     assets: manifestAssets as GameManifestV1["assets"],
     controls: gameSpec.controls,
-    tags: ["generated", input.genre, input.style],
+    tags: ["generated", genre, style],
     runtimeProtocol: {
       requiredEvents: gameSpec.runtimeRequirements.requiredEvents,
     },
@@ -139,12 +141,14 @@ reset();`,
 }
 
 function fallbackGameSpec(input: AgentGameInput, description: string): GameSpecV1 {
+  const genre = input.genre ?? inferGenreLabel(input.prompt);
+  const style = input.style ?? inferStyleLabel(input.prompt);
   return {
     schemaVersion: "gameforge.gamespec.v1",
     title: input.title,
     description,
-    genre: input.genre,
-    style: input.style,
+    genre,
+    style,
     coreLoop: "Move the player, collect score items, avoid hazards, and restart after game over.",
     controls: ["Arrow keys to move", "Restart button"],
     entities: [
@@ -169,6 +173,24 @@ function fallbackGameSpec(input: AgentGameInput, description: string): GameSpecV
       mustRenderWithinMs: 2000,
     },
   };
+}
+
+function inferGenreLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("platform") || value.includes("mario") || value.includes("跳跃") || value.includes("闯关")) return "platformer";
+  if (value.includes("shoot") || value.includes("射击")) return "shooter";
+  if (value.includes("collect") || value.includes("收集")) return "collector";
+  if (value.includes("puzzle") || value.includes("解谜")) return "puzzle";
+  return "custom";
+}
+
+function inferStyleLabel(prompt: string) {
+  const value = prompt.toLowerCase();
+  if (value.includes("pixel") || value.includes("像素")) return "pixel";
+  if (value.includes("neon") || value.includes("霓虹")) return "neon";
+  if (value.includes("cartoon") || value.includes("卡通")) return "cartoon";
+  if (value.includes("fantasy") || value.includes("奇幻")) return "fantasy";
+  return "auto";
 }
 
 function buildEditSpec(): EditSpecV1 {

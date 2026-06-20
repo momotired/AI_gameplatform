@@ -30,8 +30,6 @@ async function main() {
         prompt: JSON.stringify({
           title: `Agent Smoke ${suffix}`,
           prompt: "Create a playable neon dodge game with score, restart, visible first render, and runtime events.",
-          genre: "dodge",
-          style: "neon",
           taskType: "create",
           assets: [],
         }),

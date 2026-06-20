@@ -5,10 +5,8 @@ import { useRouter } from "next/navigation";
 import { ChangeEvent, FormEvent, useState } from "react";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
-import { Select } from "@/components/Select";
 import { Textarea } from "@/components/Textarea";
 import type { Dictionary } from "@/lib/i18n-shared";
-import { genres, styles } from "@/lib/validations";
 
 type CreateDictionary = Dictionary["create"];
 
@@ -56,10 +54,6 @@ export function CreateGameForm({ dictionary }: { dictionary: CreateDictionary })
       {message ? <div className="rounded-md bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{message}</div> : null}
       <Input label={dictionary.gameTitle} name="title" placeholder={dictionary.gameTitlePlaceholder} required />
       <Textarea label={dictionary.prompt} name="prompt" placeholder={dictionary.promptPlaceholder} required />
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Select label={dictionary.genre} name="genre" options={[...genres]} />
-        <Select label={dictionary.style} name="style" options={[...styles]} />
-      </div>
       <div className="space-y-3">
         <label className="block text-sm font-semibold text-slate-700" htmlFor="assets">
           {dictionary.assets}

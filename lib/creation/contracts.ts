@@ -13,8 +13,8 @@ export type AssetAnalysis = NonNullable<AgentAssetMetadata["analysis"]>;
 export type GameSpec = {
   title: string;
   prompt: string;
-  genre: string;
-  style: string;
+  genre?: string;
+  style?: string;
   taskType: TaskType;
   gameId?: string;
   versionId?: string;

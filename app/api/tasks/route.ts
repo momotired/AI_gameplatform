@@ -5,7 +5,7 @@ import { startGeneration } from "@/lib/platform/generation";
 import { storageService } from "@/lib/storage";
 import { createTaskLog } from "@/lib/task-logs";
 import { classifyAssetType, safeStorageName } from "@/lib/utils";
-import { getStringField, genres, styles } from "@/lib/validations";
+import { getStringField } from "@/lib/validations";
 
 export async function POST(request: Request) {
   try {
@@ -18,8 +18,8 @@ export async function POST(request: Request) {
     const body = await readTaskRequest(request);
     const title = getStringField(body.title);
     const prompt = getStringField(body.prompt);
-    const genre = getStringField(body.genre);
-    const style = getStringField(body.style);
+    const genre = getStringField(body.genre) || undefined;
+    const style = getStringField(body.style) || undefined;
 
     if (!title) {
       return NextResponse.json({ error: "Game title is required." }, { status: 400 });
@@ -27,13 +27,6 @@ export async function POST(request: Request) {
     if (prompt.length < 10) {
       return NextResponse.json({ error: "Game idea prompt must be at least 10 characters." }, { status: 400 });
     }
-    if (!genres.includes(genre as (typeof genres)[number])) {
-      return NextResponse.json({ error: "Invalid genre." }, { status: 400 });
-    }
-    if (!styles.includes(style as (typeof styles)[number])) {
-      return NextResponse.json({ error: "Invalid style." }, { status: 400 });
-    }
-
     const task = await prisma.generationTask.create({
       data: {
         userId: user.id,
