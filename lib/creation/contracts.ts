@@ -65,4 +65,8 @@ export type GenerationResult = {
   logs: TaskLogEvent[];
   generatedFiles: GeneratedGameFile[];
   errorMessage?: string;
+  errorCategory?: string;
+  failedNode?: string;
+  fixAttempts?: number;
+  retryAvailable?: boolean;
 };

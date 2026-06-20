@@ -1,0 +1,6 @@
+{
+  "title": "Fixture Coin Collector",
+  "prompt": "Create a simple collect game. The player moves with arrow keys, collects coins for score, has a countdown timer, visible first render, and a restart button.",
+  "genre": "collect",
+  "style": "cartoon"
+}

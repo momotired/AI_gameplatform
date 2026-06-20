@@ -1,6 +1,16 @@
 import type { TaskLogEvent } from "@/lib/creation";
 
-export type AgentTraceStatus = "running" | "success" | "failed";
+export type AgentTraceStatus = "running" | "success" | "failed" | "skipped";
+
+export type AgentErrorCategory =
+  | "llm_error"
+  | "gamespec_error"
+  | "artifact_error"
+  | "safety_error"
+  | "runtime_error"
+  | "storage_error"
+  | "publish_error"
+  | "unknown_error";
 
 export type ToolCallTrace = {
   toolName: string;
@@ -23,7 +33,10 @@ export type ArtifactTrace = {
 };
 
 export type AgentNodeRun = {
+  runId: string;
+  nodeId: string;
   nodeName: string;
+  agentRole: string;
   status: AgentTraceStatus;
   attempt: number;
   startedAt: string;
@@ -34,7 +47,11 @@ export type AgentNodeRun = {
   logs: string[];
   toolCalls: ToolCallTrace[];
   artifacts: ArtifactTrace[];
-  error?: string;
+  error?: {
+    message: string;
+    stack?: string;
+    data?: unknown;
+  };
 };
 
 export type AgentRun = {
@@ -51,6 +68,7 @@ export type NodeRunPatch = Partial<Pick<AgentNodeRun, "outputSummary" | "logs" |
 
 type NodeContext = {
   nodeName: string;
+  agentRole: string;
   attempt: number;
   inputSummary?: unknown;
 };
@@ -69,11 +87,15 @@ export class AgentRunTrace {
   }
 
   startNode(context: NodeContext) {
+    const startedAt = new Date().toISOString();
     const node: AgentNodeRun = {
+      runId: this.run.runId,
+      nodeId: `${context.nodeName}-${context.attempt}-${this.run.nodes.length + 1}`,
       nodeName: context.nodeName,
+      agentRole: context.agentRole,
       status: "running",
       attempt: context.attempt,
-      startedAt: new Date().toISOString(),
+      startedAt,
       inputSummary: context.inputSummary,
       logs: [],
       toolCalls: [],
@@ -91,7 +113,11 @@ export class AgentRunTrace {
     if (patch?.logs) node.logs.push(...patch.logs);
     if (patch?.toolCalls) node.toolCalls.push(...patch.toolCalls);
     if (patch?.artifacts) node.artifacts.push(...patch.artifacts);
-    if (error) node.error = error instanceof Error ? error.message : String(error);
+    if (error) {
+      node.error = error instanceof Error
+        ? { message: error.message, stack: error.stack }
+        : { message: String(error) };
+    }
   }
 
   finish(status: AgentTraceStatus) {

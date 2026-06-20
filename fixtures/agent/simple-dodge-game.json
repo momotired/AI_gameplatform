@@ -1,0 +1,6 @@
+{
+  "title": "Fixture Neon Dodge",
+  "prompt": "Create a neon dodge game. The player uses arrow keys to avoid falling hazards, score increases over time, the game emits lifecycle events, and restart works after game over.",
+  "genre": "dodge",
+  "style": "neon"
+}

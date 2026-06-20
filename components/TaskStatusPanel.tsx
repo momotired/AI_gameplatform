@@ -15,6 +15,9 @@ type Task = {
   attemptCount: number;
   logs: TaskLog[];
   errorMessage: string | null;
+  errorCategory?: string | null;
+  failedNode?: string | null;
+  retryAvailable?: boolean | null;
   bundleUrl: string | null;
   bundleKey?: string | null;
   manifestUrl: string | null;
@@ -52,8 +55,11 @@ type TaskLog = {
 };
 
 type AgentNodeTrace = {
+  runId?: string;
+  nodeId?: string;
   nodeName: string;
-  status: "running" | "success" | "failed";
+  agentRole?: string;
+  status: "running" | "success" | "failed" | "skipped";
   attempt: number;
   startedAt: string;
   endedAt?: string;
@@ -77,7 +83,7 @@ type AgentNodeTrace = {
     key?: string;
     summary?: unknown;
   }>;
-  error?: string;
+  error?: string | { message: string; stack?: string; data?: unknown };
 };
 
 type RuntimeReportSummary = {
@@ -224,7 +230,15 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
         </div>
 
         {task.errorMessage ? (
-          <div className="mt-5 rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700">{task.errorMessage}</div>
+          <div className="mt-5 rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <div>{task.errorMessage}</div>
+            <div className="mt-2 grid gap-2 text-xs sm:grid-cols-4">
+              <span>Category: {task.errorCategory ?? "unknown_error"}</span>
+              <span>Failed node: {task.failedNode ?? "unknown"}</span>
+              <span>Fix attempts: {task.attemptCount}</span>
+              <span>Retry: {task.retryAvailable === false ? "No" : "Available"}</span>
+            </div>
+          </div>
         ) : null}
 
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
@@ -235,6 +249,10 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           <div className="rounded-md bg-slate-50 p-3">
             <div className="font-semibold text-slate-500">Attempts</div>
             <div className="mt-1 text-slate-950">{task.attemptCount}</div>
+          </div>
+          <div className="rounded-md bg-slate-50 p-3">
+            <div className="font-semibold text-slate-500">Recovery</div>
+            <div className="mt-1 text-slate-950">{task.errorCategory ? `${task.errorCategory} · ${task.failedNode ?? "unknown"}` : "Ready"}</div>
           </div>
           <div className="rounded-md bg-slate-50 p-3">
             <div className="font-semibold text-slate-500">Version</div>
@@ -362,9 +380,10 @@ function AgentTimeline({ logs }: { logs: TaskLog[] }) {
         {nodes.map((node, index) => (
           <details key={`${node.nodeName}-${node.startedAt}-${index}`} className="rounded-md border border-slate-200 bg-slate-50 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-slate-900">
-              {node.nodeName} · {node.status} · attempt {node.attempt} · {node.durationMs ?? 0}ms
+              {node.nodeName} · {node.agentRole ?? "Agent"} · {node.status} · attempt {node.attempt} · {node.durationMs ?? 0}ms
             </summary>
             <div className="mt-3 grid gap-3 text-xs lg:grid-cols-2">
+              <JsonBlock title="Trace" value={{ runId: node.runId, nodeId: node.nodeId, startedAt: node.startedAt, endedAt: node.endedAt }} />
               <JsonBlock title="Input" value={node.inputSummary} />
               <JsonBlock title="Output" value={node.outputSummary} />
               <JsonBlock title="Tool calls" value={node.toolCalls ?? []} />
@@ -376,7 +395,12 @@ function AgentTimeline({ logs }: { logs: TaskLog[] }) {
                 {node.logs.map((entry, entryIndex) => <div key={`${entry}-${entryIndex}`}>{entry}</div>)}
               </div>
             ) : null}
-            {node.error ? <div className="mt-3 rounded-md bg-rose-50 p-3 text-xs text-rose-700">{node.error}</div> : null}
+            {node.error ? (
+              <div className="mt-3 rounded-md bg-rose-50 p-3 text-xs text-rose-700">
+                {typeof node.error === "string" ? node.error : node.error.message}
+                {typeof node.error === "object" && node.error.stack ? <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap">{node.error.stack}</pre> : null}
+              </div>
+            ) : null}
           </details>
         ))}
       </div>
@@ -551,9 +575,12 @@ function agentTimeline(logs: TaskLog[]) {
     if (!trace.nodeName || !trace.startedAt) {
       continue;
     }
-    nodes.set(`${trace.nodeName}-${trace.startedAt}-${trace.attempt ?? 0}`, {
+      nodes.set(`${trace.nodeName}-${trace.startedAt}-${trace.attempt ?? 0}`, {
+      runId: typeof trace.runId === "string" ? trace.runId : undefined,
+      nodeId: typeof trace.nodeId === "string" ? trace.nodeId : undefined,
       nodeName: trace.nodeName,
-      status: trace.status === "running" || trace.status === "failed" ? trace.status : "success",
+      agentRole: typeof trace.agentRole === "string" ? trace.agentRole : undefined,
+      status: trace.status === "running" || trace.status === "failed" || trace.status === "skipped" ? trace.status : "success",
       attempt: typeof trace.attempt === "number" ? trace.attempt : 0,
       startedAt: trace.startedAt,
       endedAt: trace.endedAt,

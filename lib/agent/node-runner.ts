@@ -9,6 +9,7 @@ type NodeRunnerOptions = {
 
 type RunNodeOptions = {
   nodeName: string;
+  agentRole: string;
   attempt: number;
   inputSummary?: unknown;
 };
@@ -22,8 +23,14 @@ export class NodeRunner {
     try {
       const result = await fn(node);
       const patch = summarizeNodeResult(result);
-      this.options.trace.finishNode(node, "success", patch);
-      await this.options.logger.event("agent:node", `Node ${options.nodeName} completed in ${node.durationMs ?? 0}ms.`, "info", { node });
+      const failedByResult = resultHasErrors(result);
+      this.options.trace.finishNode(node, failedByResult ? "failed" : "success", patch);
+      await this.options.logger.event(
+        "agent:node",
+        `Node ${options.nodeName} ${failedByResult ? "reported failures" : "completed"} in ${node.durationMs ?? 0}ms.`,
+        failedByResult ? "warn" : "info",
+        { node },
+      );
       return result;
     } catch (error) {
       this.options.trace.finishNode(node, "failed", undefined, error);
@@ -56,4 +63,12 @@ function summarizeNodeResult(result: unknown): NodeRunPatch {
       manifestUrl: typeof value.manifestUrl === "string" ? value.manifestUrl : undefined,
     },
   };
+}
+
+function resultHasErrors(result: unknown) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return false;
+  }
+  const value = result as { errors?: unknown; failed?: unknown };
+  return value.failed === true || (Array.isArray(value.errors) && value.errors.length > 0);
 }

@@ -5,7 +5,17 @@ import type { LLMProvider, SandboxRunner, TaskLogger } from "@/lib/creation/port
 import type { PutObjectInput, StorageService, StoredObject } from "@/lib/storage/types";
 import { createTaskLog, type TaskLogEntry } from "@/lib/task-logs";
 
-export type FailureCase = "none" | "js-syntax" | "missing-manifest" | "resource-404" | "missing-first-render" | "black-screen" | "security";
+export type FailureCase =
+  | "none"
+  | "js-syntax"
+  | "missing-manifest"
+  | "resource-404"
+  | "missing-first-render"
+  | "black-screen"
+  | "security"
+  | "path-traversal"
+  | "storage-upload"
+  | "llm-invalid-json";
 
 export class MockLLMProvider implements LLMProvider {
   constructor(private readonly failureCase: FailureCase = "none") {}
@@ -15,6 +25,9 @@ export class MockLLMProvider implements LLMProvider {
   }
 
   async planGameSpec(input: AgentGameInput): Promise<PlannedGameSpec> {
+    if (this.failureCase === "llm-invalid-json") {
+      throw new Error("LLM returned invalid JSON while planning GameSpec.");
+    }
     return {
       schemaVersion: "gameforge.gamespec.v1",
       title: input.title,
@@ -55,7 +68,12 @@ export class MockLLMProvider implements LLMProvider {
 export class MockStorageService implements StorageService {
   private objects = new Map<string, Buffer>();
 
+  constructor(private readonly failUploads = false) {}
+
   async putObject(input: PutObjectInput): Promise<StoredObject> {
+    if (this.failUploads) {
+      throw new Error("Mock storage upload failed.");
+    }
     const key = input.key.replace(/^\/+/, "");
     this.objects.set(key, Buffer.isBuffer(input.content) ? input.content : Buffer.from(input.content));
     return {
@@ -171,6 +189,13 @@ function mutateBundleForFailure(bundle: GeneratedGameBundle, failureCase: Failur
   }
   if (failureCase === "missing-manifest") {
     return { ...bundle, files: bundle.files.filter((file) => file.path !== "manifest.json"), logs: ["Injected failure: missing manifest."] };
+  }
+  if (failureCase === "path-traversal") {
+    return {
+      ...bundle,
+      logs: ["Injected failure: path traversal."],
+      files: [...bundle.files, { path: "../escape.txt", content: "escape" }],
+    };
   }
   return {
     ...bundle,

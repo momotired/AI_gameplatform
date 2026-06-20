@@ -1,4 +1,5 @@
 import { startGeneration } from "@/lib/platform/generation";
+import { prisma } from "@/lib/db";
 
 async function main() {
   const taskId = readArg("--taskId") ?? readArg("--runId");
@@ -6,7 +7,23 @@ async function main() {
     throw new Error("Usage: npm run agent:replay -- --taskId <taskId>");
   }
   await startGeneration(taskId);
-  console.log(`Replay completed for ${taskId}`);
+  const task = await prisma.generationTask.findUnique({
+    where: { id: taskId },
+    select: {
+      id: true,
+      status: true,
+      currentStep: true,
+      errorCategory: true,
+      failedNode: true,
+      attemptCount: true,
+      retryAvailable: true,
+      bundleUrl: true,
+      manifestUrl: true,
+      gameSpecUrl: true,
+      editSpecUrl: true,
+    },
+  });
+  console.log(JSON.stringify({ replayedTask: task }, null, 2));
 }
 
 function readArg(name: string) {

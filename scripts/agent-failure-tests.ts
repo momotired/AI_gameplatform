@@ -8,7 +8,10 @@ const cases: FailureCase[] = [
   "missing-first-render",
   "black-screen",
   "security",
+  "path-traversal",
 ];
+
+const fatalCases: FailureCase[] = ["storage-upload", "llm-invalid-json"];
 
 async function main() {
   const results = [];
@@ -29,6 +32,31 @@ async function main() {
     if (!result.success || fixAttempts === 0) {
       console.error(JSON.stringify({ failureCase, result, logs: logger.logs }, null, 2));
       throw new Error(`Failure injection did not recover: ${failureCase}`);
+    }
+  }
+
+  for (const failureCase of fatalCases) {
+    const logger = new MemoryTaskLogger();
+    const result = await AgentCoordinator.run(
+      createMockGenerationRequest({ title: `Fatal Case ${failureCase}` }),
+      {
+        llm: new MockLLMProvider(failureCase),
+        storage: new MockStorageService(failureCase === "storage-upload"),
+        sandbox: new MockSandboxRunner(),
+        logger,
+        allowTemplateFallback: false,
+      },
+    );
+    results.push({
+      failureCase,
+      success: result.success,
+      errorCategory: result.errorCategory,
+      failedNode: result.failedNode,
+      errorMessage: result.errorMessage,
+    });
+    if (result.success || !result.errorCategory || !result.failedNode) {
+      console.error(JSON.stringify({ failureCase, result, logs: logger.logs }, null, 2));
+      throw new Error(`Fatal failure was not classified: ${failureCase}`);
     }
   }
 

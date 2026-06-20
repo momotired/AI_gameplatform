@@ -7,6 +7,9 @@ export type TaskProgressUpdate = {
   currentStep?: string | null;
   progress?: number;
   errorMessage?: string | null;
+  errorCategory?: string | null;
+  failedNode?: string | null;
+  retryAvailable?: boolean | null;
   attemptCount?: number;
   retryCount?: number;
   bundleUrl?: string | null;

@@ -2,6 +2,7 @@ import path from "node:path";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { NodeRunner } from "@/lib/agent/node-runner";
 import { normalizeGeneratedPath } from "@/lib/agent/checker";
+import { buildFailureRecovery } from "@/lib/agent/recovery";
 import { generateTemplateBundle } from "@/lib/agent/template-agent";
 import type { AgentAssetMetadata, AgentGameInput, GeneratedGameBundle, GeneratedGameFile, PlannedGameSpec, RuntimeReport } from "@/lib/agent/types";
 import { AgentRunTrace } from "@/lib/agent/trace";
@@ -10,6 +11,20 @@ import type { GameManifest, GenerationDependencies, GenerationRequest, Generatio
 import { inferLogLevel, type TaskLogEntry } from "@/lib/task-logs";
 
 const maxAttempts = 2;
+
+const nodeRoles: Record<string, string> = {
+  brainstormNode: "Brainstorm Agent",
+  analyzeAssets: "Asset Agent",
+  designGameSpecNode: "Game Designer Agent",
+  loadExistingVersion: "Game Designer Agent",
+  generateCodeNode: "Code Agent",
+  writeTempFiles: "Code Agent",
+  safetyCheckNode: "Test Agent",
+  testRuntimeNode: "Test Agent",
+  fixFiles: "Fixer Agent",
+  packageArtifactNode: "Publisher Agent",
+  markFailed: "Publisher Agent",
+};
 
 type GenerationContext = GenerationDependencies & {
   request: GenerationRequest;
@@ -136,6 +151,8 @@ export async function runGeneration(
 
     const entries = await dependencies.logger.entries();
     trace.finish(!finalState.failed && Boolean(finalState.bundleUrl && finalState.manifestUrl) ? "success" : "failed");
+    const errorMessage = finalState.errors.join("\n") || undefined;
+    const recovery = errorMessage ? buildFailureRecovery(errorMessage, entries, maxAttempts) : undefined;
     return {
       success: !finalState.failed && Boolean(finalState.bundleUrl && finalState.manifestUrl),
       description: finalState.description,
@@ -153,7 +170,11 @@ export async function runGeneration(
       runtimeReport: finalState.runtimeReport ?? undefined,
       logs: entries,
       generatedFiles: finalState.files,
-      errorMessage: finalState.errors.join("\n") || undefined,
+      errorMessage,
+      errorCategory: recovery?.errorCategory,
+      failedNode: recovery?.failedNode,
+      fixAttempts: recovery?.fixAttempts,
+      retryAvailable: recovery?.retryAvailable,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Generation failed.";
@@ -165,12 +186,18 @@ export async function runGeneration(
       finishedAt: new Date(),
     }, "LangGraph task failed.");
     trace.finish("failed");
+    const entries = await dependencies.logger.entries();
+    const recovery = buildFailureRecovery(message, entries, maxAttempts);
     return {
       success: false,
       description: "",
-      logs: await dependencies.logger.entries(),
+      logs: entries,
       generatedFiles: [],
       errorMessage: message,
+      errorCategory: recovery.errorCategory,
+      failedNode: recovery.failedNode,
+      fixAttempts: recovery.fixAttempts,
+      retryAvailable: recovery.retryAvailable,
     };
   } finally {
     if (process.env.KEEP_AGENT_WORKSPACE !== "true") {
@@ -186,6 +213,7 @@ function createAgentGraph() {
       return runner.run(
         {
           nodeName,
+          agentRole: nodeRoles[nodeName] ?? "Agent",
           attempt: state.attempt,
           inputSummary: summarizeStateForNode(state),
         },

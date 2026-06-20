@@ -50,7 +50,12 @@ export async function startGeneration(taskId: string) {
     });
 
     if (!result.success || !result.bundleUrl || !result.manifestUrl || !result.gameSpecUrl || !result.editSpecUrl || !result.bundleKey || !result.manifestKey || !result.gameSpecKey || !result.editSpecKey) {
-      await markTaskFailed(task.id, logger, result.errorMessage ?? "Generation failed.");
+      await markTaskFailed(task.id, logger, result.errorMessage ?? "Generation failed.", {
+        errorCategory: result.errorCategory,
+        failedNode: result.failedNode,
+        fixAttempts: result.fixAttempts,
+        retryAvailable: result.retryAvailable,
+      });
       return;
     }
 
@@ -71,6 +76,9 @@ export async function startGeneration(taskId: string) {
       editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider,
       errorMessage: null,
+      errorCategory: null,
+      failedNode: null,
+      retryAvailable: false,
       finishedAt: new Date(),
     }, payload.taskType === "edit" ? "Edit succeeded. New version is ready for preview." : "Generation succeeded. Draft game is ready for preview.");
   } catch (error) {
@@ -273,12 +281,24 @@ async function persistEditedVersion(
   return { gameId: payload.gameId as string, versionId: version.id };
 }
 
-async function markTaskFailed(taskId: string, logger: TaskLogger, message: string) {
+type FailureUpdate = {
+  errorCategory?: string;
+  failedNode?: string;
+  fixAttempts?: number;
+  retryAvailable?: boolean;
+};
+
+async function markTaskFailed(taskId: string, logger: TaskLogger, message: string, failure?: FailureUpdate) {
   await logger.progress({
     status: "failed",
     currentStep: "markFailed",
     progress: 100,
     errorMessage: message,
+    errorCategory: failure?.errorCategory ?? "unknown_error",
+    failedNode: failure?.failedNode ?? "unknown",
+    attemptCount: failure?.fixAttempts,
+    retryCount: failure?.fixAttempts,
+    retryAvailable: failure?.retryAvailable ?? true,
     finishedAt: new Date(),
   }, "Task failed.");
 
@@ -289,6 +309,11 @@ async function markTaskFailed(taskId: string, logger: TaskLogger, message: strin
       currentStep: "markFailed",
       progress: 100,
       errorMessage: message,
+      errorCategory: failure?.errorCategory ?? "unknown_error",
+      failedNode: failure?.failedNode ?? "unknown",
+      attemptCount: failure?.fixAttempts,
+      retryCount: failure?.fixAttempts,
+      retryAvailable: failure?.retryAvailable ?? true,
       finishedAt: new Date(),
     },
   });
@@ -383,6 +408,11 @@ class PrismaTaskLogger implements TaskLogger {
     assignIfDefined(updateData, "currentStep", update.currentStep);
     assignIfDefined(updateData, "progress", update.progress);
     assignIfDefined(updateData, "errorMessage", update.errorMessage);
+    assignIfDefined(updateData, "errorCategory", update.errorCategory);
+    assignIfDefined(updateData, "failedNode", update.failedNode);
+    if (typeof update.retryAvailable === "boolean") {
+      updateData.retryAvailable = update.retryAvailable;
+    }
     assignIfDefined(updateData, "attemptCount", update.attemptCount);
     assignIfDefined(updateData, "retryCount", update.retryCount);
     assignIfDefined(updateData, "bundleUrl", update.bundleUrl);

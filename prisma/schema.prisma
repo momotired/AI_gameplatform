@@ -103,6 +103,9 @@ model GenerationTask {
   currentStep  String?
   logs         String    @default("[]")
   errorMessage String?
+  errorCategory String?
+  failedNode    String?
+  retryAvailable Boolean @default(false)
   attemptCount Int       @default(0)
   retryCount   Int       @default(0)
   taskType     String    @default("create")
