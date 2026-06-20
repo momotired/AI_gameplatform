@@ -1,4 +1,5 @@
 import type { AgentGameInput, GeneratedGameBundle, GeneratedGameFile, PlannedGameSpec } from "@/lib/agent/types";
+import { validateGameSpec } from "@/lib/contracts/game-spec";
 
 type ChatMessage = {
   role: "system" | "user";
@@ -47,21 +48,25 @@ export class OpenAICompatibleClient {
             "Runtime events must include GAME_BOOT, GAME_READY, GAME_LOOP_STARTED, GAME_FIRST_RENDER.",
           ],
           responseShape: {
+            schemaVersion: "gameforge.gamespec.v1",
             title: "string",
-            summary: "string",
+            description: "string",
             genre: "string",
             style: "string",
-            objective: "string",
-            coreLoop: ["string"],
+            coreLoop: "string",
             controls: ["string"],
-            entities: [{ name: "string", role: "string", behavior: "string" }],
-            scoring: "string",
-            winLoseRules: ["string"],
-            visualDirection: "string",
-            audioDirection: "string",
-            assetBindings: [{ role: "string", sourceAssetId: "string", bundlePath: "string", reason: "string" }],
-            runtimeEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
-            constraints: ["string"],
+            entities: [{ id: "player", type: "player", behavior: "string", assetRole: "player_sprite" }],
+            rules: {
+              scoring: "string",
+              winCondition: "string",
+              loseCondition: "string",
+              difficultyCurve: "string",
+            },
+            assetBindings: [{ role: "player_sprite", sourceAssetId: "string", expectedPath: "assets/player.png", usage: "sprite" }],
+            runtimeRequirements: {
+              requiredEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
+              mustRenderWithinMs: 2000,
+            },
           },
         }),
       },
@@ -97,9 +102,12 @@ export class OpenAICompatibleClient {
           gameSpec: input.gameSpec,
           requirements: [
             "index.html must include ./style.css and ./main.js",
+            "GameArtifact must include index.html, main.js, style.css, manifest.json, gameSpec.json, and editSpec.json",
             "main.js must pass node --check",
             "game must include keyboard controls, scoring or goal, Game Over, and Restart",
-            "manifest.json must include title, genre, style, entry, description",
+            "manifest.json must include schemaVersion gameforge.manifest.v1, title, description, entry, files, assets, controls, tags, runtimeProtocol, gameSpecPath, editSpecPath",
+            "gameSpec.json must exactly serialize the provided GameSpec v1 design",
+            "editSpec.json must use schemaVersion gameforge.editspec.v1 and include editable fields for playerSpeed, enemySpeed, spawnRate, targetScore, timeLimit, backgroundColor, difficulty, playerName, enemyName",
             "If using uploaded assets, reference only the provided ./assets/... relative paths in code and manifest.",
             "manifest.json asset bindings must use { role, path, sourceAssetId }.",
             "main.js must emit runtime lifecycle events using window.parent.postMessage({ type: eventName }, '*') for GAME_BOOT, GAME_READY, GAME_LOOP_STARTED, and GAME_FIRST_RENDER.",
@@ -208,42 +216,49 @@ export class OpenAICompatibleClient {
 }
 
 function normalizePlannedGameSpec(spec: Partial<PlannedGameSpec>, input: AgentGameInput): PlannedGameSpec {
-  return {
+  const normalized: PlannedGameSpec = {
+    schemaVersion: "gameforge.gamespec.v1",
     title: stringOr(spec.title, input.title),
-    summary: stringOr(spec.summary, `${input.title} generated from prompt.`),
+    description: stringOr(spec.description, `${input.title} generated from prompt.`),
     genre: stringOr(spec.genre, input.genre),
     style: stringOr(spec.style, input.style),
-    objective: stringOr(spec.objective, "Survive, score points, and restart after game over."),
-    coreLoop: stringArray(spec.coreLoop, ["Move", "Avoid hazards", "Collect points", "Restart after game over"]),
+    coreLoop: typeof spec.coreLoop === "string" ? spec.coreLoop : stringArray(spec.coreLoop, ["Move", "Avoid hazards", "Collect points", "Restart after game over"]).join(" -> "),
     controls: stringArray(spec.controls, ["Arrow keys to move", "Restart button"]),
     entities: Array.isArray(spec.entities) && spec.entities.length > 0
       ? spec.entities.map((entity) => ({
-          name: stringOr(entity.name, "Entity"),
-          role: stringOr(entity.role, "gameplay"),
+          id: stringOr(entity.id, "entity"),
+          type: normalizeEntityType(entity.type),
           behavior: stringOr(entity.behavior, "Moves or interacts in the game loop."),
+          assetRole: typeof entity.assetRole === "string" ? entity.assetRole : undefined,
         }))
       : [
-          { name: "Player", role: "player", behavior: "Controlled by arrow keys." },
-          { name: "Hazard", role: "enemy", behavior: "Moves toward the player or across the stage." },
+          { id: "player", type: "player", behavior: "Controlled by arrow keys." },
+          { id: "hazard", type: "enemy", behavior: "Moves toward the player or across the stage." },
         ],
-    scoring: stringOr(spec.scoring, "Increase score through survival time or collectibles."),
-    winLoseRules: stringArray(spec.winLoseRules, ["Game over when the player collides with a hazard."]),
-    visualDirection: stringOr(spec.visualDirection, `${input.style} visual style.`),
-    audioDirection: typeof spec.audioDirection === "string" ? spec.audioDirection : undefined,
+    rules: {
+      scoring: stringOr(spec.rules?.scoring, "Increase score through survival time or collectibles."),
+      winCondition: stringOr(spec.rules?.winCondition, "Reach the target score or survive the timer."),
+      loseCondition: stringOr(spec.rules?.loseCondition, "Game over when the player collides with a hazard."),
+      difficultyCurve: stringOr(spec.rules?.difficultyCurve, "Increase hazard speed and spawn rate over time."),
+    },
     assetBindings: Array.isArray(spec.assetBindings)
       ? spec.assetBindings.map((binding) => ({
           role: stringOr(binding.role, "reference"),
           sourceAssetId: typeof binding.sourceAssetId === "string" ? binding.sourceAssetId : undefined,
-          bundlePath: typeof binding.bundlePath === "string" ? binding.bundlePath : undefined,
-          reason: stringOr(binding.reason, "Suggested by asset analysis."),
+          expectedPath: stringOr(binding.expectedPath, "assets/asset.png"),
+          usage: normalizeAssetUsage(binding.usage),
         }))
       : [],
-    runtimeEvents: stringArray(spec.runtimeEvents, ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"]),
-    constraints: stringArray(spec.constraints, [
-      "Use only index.html, main.js, style.css, manifest.json, and assets/*.",
-      "Do not use network, storage APIs, cookies, eval, external scripts, or iframes.",
-    ]),
+    runtimeRequirements: {
+      requiredEvents: stringArray(spec.runtimeRequirements?.requiredEvents, ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"]),
+      mustRenderWithinMs: typeof spec.runtimeRequirements?.mustRenderWithinMs === "number" ? spec.runtimeRequirements.mustRenderWithinMs : 2000,
+    },
   };
+  const validation = validateGameSpec(normalized);
+  if (!validation.ok) {
+    throw new Error(`LLM GameSpec failed validation: ${validation.errors.join("; ")}`);
+  }
+  return normalized;
 }
 
 function stringOr(value: unknown, fallback: string) {
@@ -252,4 +267,12 @@ function stringOr(value: unknown, fallback: string) {
 
 function stringArray(value: unknown, fallback: string[]) {
   return Array.isArray(value) && value.length > 0 ? value.map(String).filter(Boolean) : fallback;
+}
+
+function normalizeEntityType(value: unknown): PlannedGameSpec["entities"][number]["type"] {
+  return value === "enemy" || value === "collectible" || value === "obstacle" || value === "projectile" || value === "background" ? value : "player";
+}
+
+function normalizeAssetUsage(value: unknown): PlannedGameSpec["assetBindings"][number]["usage"] {
+  return value === "background" || value === "bgm" || value === "sfx" ? value : "sprite";
 }

@@ -7,8 +7,11 @@ import { PageContainer } from "@/components/PageContainer";
 import { PreviewActions } from "@/components/PreviewActions";
 import { StatusBadge } from "@/components/StatusBadge";
 import { canManageGame, getCurrentUser } from "@/lib/auth";
+import type { EditSpecV1 } from "@/lib/contracts/edit-spec";
+import type { GameSpecV1 } from "@/lib/contracts/game-spec";
 import { prisma } from "@/lib/db";
 import { getBundleAspectRatio } from "@/lib/game-runtime";
+import { storageService } from "@/lib/storage";
 
 type PreviewPageProps = {
   params: Promise<{ gameId: string }>;
@@ -40,6 +43,10 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
       bundleKey: true,
       manifestUrl: true,
       manifestKey: true,
+      gameSpecUrl: true,
+      gameSpecKey: true,
+      editSpecUrl: true,
+      editSpecKey: true,
       storageProvider: true,
       playCount: true,
       creator: {
@@ -70,6 +77,8 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
   }
 
   const aspectRatio = await getBundleAspectRatio(game.bundleKey, game.bundleUrl);
+  const gameSpec = await readJsonObject<GameSpecV1>(game.gameSpecKey);
+  const editSpec = await readJsonObject<EditSpecV1>(game.editSpecKey);
 
   return (
     <PageContainer className="space-y-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden xl:py-6">
@@ -121,7 +130,40 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
                 <div className="mt-1 text-slate-950">Missing</div>
               )}
             </div>
+            <div className="rounded-md bg-slate-50 p-3">
+              <div className="font-semibold text-slate-500">GameSpec</div>
+              {game.gameSpecUrl ? (
+                <a href={game.gameSpecUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
+                  {game.gameSpecUrl}
+                </a>
+              ) : (
+                <div className="mt-1 text-slate-950">Missing</div>
+              )}
+            </div>
+            <div className="rounded-md bg-slate-50 p-3">
+              <div className="font-semibold text-slate-500">EditSpec</div>
+              {game.editSpecUrl ? (
+                <a href={game.editSpecUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-cyan-700 hover:underline">
+                  {game.editSpecUrl}
+                </a>
+              ) : (
+                <div className="mt-1 text-slate-950">Missing</div>
+              )}
+            </div>
           </div>
+
+          {gameSpec ? (
+            <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-950">
+              <div className="font-semibold">GameSpec</div>
+              <p className="mt-1 leading-6">{gameSpec.description}</p>
+              <div className="mt-2 text-xs text-emerald-800">
+                Core loop: {gameSpec.coreLoop}
+              </div>
+              <div className="mt-1 text-xs text-emerald-800">
+                Controls: {gameSpec.controls.join(", ")}
+              </div>
+            </div>
+          ) : null}
 
           {game.prompt ? (
             <div className="rounded-md bg-cyan-50 p-3 text-sm text-cyan-900">
@@ -130,7 +172,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
             </div>
           ) : null}
 
-          <ModifyGameForm gameId={game.id} />
+          <ModifyGameForm gameId={game.id} editSpec={editSpec} />
         </div>
 
         <div className="min-w-0 xl:sticky xl:top-24">
@@ -139,4 +181,15 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
       </section>
     </PageContainer>
   );
+}
+
+async function readJsonObject<T>(storageKey?: string | null): Promise<T | null> {
+  if (!storageKey) {
+    return null;
+  }
+  try {
+    return JSON.parse((await storageService.getObject(storageKey)).toString("utf8")) as T;
+  } catch {
+    return null;
+  }
 }

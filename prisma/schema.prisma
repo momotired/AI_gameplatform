@@ -67,6 +67,10 @@ model Game {
   bundleKey     String?
   manifestUrl   String?
   manifestKey   String?
+  gameSpecUrl   String?
+  gameSpecKey   String?
+  editSpecUrl   String?
+  editSpecKey   String?
   storageProvider String  @default("local")
   sourceType    String    @default("seed")
   tags          String    @default("[]")
@@ -106,6 +110,10 @@ model GenerationTask {
   bundleKey    String?
   manifestUrl  String?
   manifestKey  String?
+  gameSpecUrl  String?
+  gameSpecKey  String?
+  editSpecUrl  String?
+  editSpecKey  String?
   storageProvider String @default("local")
   versionId    String?
   version      GameVersion? @relation(fields: [versionId], references: [id])
@@ -127,6 +135,10 @@ model GameVersion {
   bundleKey   String?
   manifestUrl String?
   manifestKey String?
+  gameSpecUrl String?
+  gameSpecKey String?
+  editSpecUrl String?
+  editSpecKey String?
   storageProvider String @default("local")
   sourceType  String   @default("seed")
   notes       String?

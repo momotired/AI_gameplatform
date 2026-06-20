@@ -4,10 +4,13 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { CheckResult, GeneratedGameFile } from "@/lib/agent/types";
+import { validateEditSpec } from "@/lib/contracts/edit-spec";
+import { validateGameManifest, validateGameArtifactParts } from "@/lib/contracts/game-artifact";
+import { validateGameSpec } from "@/lib/contracts/game-spec";
 
 const execFileAsync = promisify(execFile);
 
-const requiredFiles = ["index.html", "main.js", "style.css", "manifest.json"];
+const requiredFiles = ["index.html", "main.js", "style.css", "manifest.json", "gameSpec.json", "editSpec.json"];
 const forbiddenPatterns = [
   /\bfetch\s*\(/,
   /\bXMLHttpRequest\b/,
@@ -57,6 +60,10 @@ export async function checkGeneratedFiles(files: GeneratedGameFile[]): Promise<C
       if (manifest.entry !== "index.html") {
         errors.push('manifest.json entry must be "index.html".');
       }
+      const manifestValidation = validateGameManifest(manifest);
+      if (!manifestValidation.ok) {
+        errors.push(...manifestValidation.errors);
+      }
       if (Array.isArray(manifest.assets)) {
         for (const asset of manifest.assets) {
           if (!asset || typeof asset !== "object" || Array.isArray(asset)) {
@@ -82,6 +89,37 @@ export async function checkGeneratedFiles(files: GeneratedGameFile[]): Promise<C
       }
     } catch {
       errors.push("manifest.json must be valid JSON.");
+    }
+  }
+
+  const gameSpecContent = fileMap.get("gameSpec.json");
+  const editSpecContent = fileMap.get("editSpec.json");
+  if (gameSpecContent) {
+    try {
+      const validation = validateGameSpec(JSON.parse(gameSpecContent) as unknown);
+      if (!validation.ok) errors.push(...validation.errors);
+    } catch {
+      errors.push("gameSpec.json must be valid JSON.");
+    }
+  }
+  if (editSpecContent) {
+    try {
+      const validation = validateEditSpec(JSON.parse(editSpecContent) as unknown);
+      if (!validation.ok) errors.push(...validation.errors);
+    } catch {
+      errors.push("editSpec.json must be valid JSON.");
+    }
+  }
+  if (manifestContent && gameSpecContent && editSpecContent) {
+    try {
+      const validation = validateGameArtifactParts({
+        manifest: JSON.parse(manifestContent) as unknown,
+        gameSpec: JSON.parse(gameSpecContent) as unknown,
+        editSpec: JSON.parse(editSpecContent) as unknown,
+      });
+      if (!validation.ok) errors.push(...validation.errors);
+    } catch {
+      errors.push("GameArtifact protocol files must be valid JSON.");
     }
   }
 

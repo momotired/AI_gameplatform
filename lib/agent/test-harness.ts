@@ -16,20 +16,25 @@ export class MockLLMProvider implements LLMProvider {
 
   async planGameSpec(input: AgentGameInput): Promise<PlannedGameSpec> {
     return {
+      schemaVersion: "gameforge.gamespec.v1",
       title: input.title,
-      summary: `Mock spec for ${input.title}.`,
+      description: `Mock spec for ${input.title}.`,
       genre: input.genre,
       style: input.style,
-      objective: "Exercise the controlled Agent generation flow.",
-      coreLoop: ["Move", "Score", "Render", "Restart"],
+      coreLoop: "Move, score, render, restart.",
       controls: ["Arrow keys", "Restart button"],
-      entities: [{ name: "Player", role: "player", behavior: "Moves with keyboard input." }],
-      scoring: "Score increases over time.",
-      winLoseRules: ["Game over on hazard collision."],
-      visualDirection: "High contrast canvas scene.",
+      entities: [{ id: "player", type: "player", behavior: "Moves with keyboard input." }],
+      rules: {
+        scoring: "Score increases over time.",
+        winCondition: "Reach a high score.",
+        loseCondition: "Game over on hazard collision.",
+        difficultyCurve: "Hazards become faster over time.",
+      },
       assetBindings: [],
-      runtimeEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
-      constraints: ["Static bundle only."],
+      runtimeRequirements: {
+        requiredEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
+        mustRenderWithinMs: 2000,
+      },
     };
   }
 

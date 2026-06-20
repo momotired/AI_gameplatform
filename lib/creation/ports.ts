@@ -13,6 +13,10 @@ export type TaskProgressUpdate = {
   bundleKey?: string | null;
   manifestUrl?: string | null;
   manifestKey?: string | null;
+  gameSpecUrl?: string | null;
+  gameSpecKey?: string | null;
+  editSpecUrl?: string | null;
+  editSpecKey?: string | null;
   storageProvider?: string | null;
   gameId?: string | null;
   versionId?: string | null;

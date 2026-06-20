@@ -1,18 +1,23 @@
 import type { AgentGameInput, GeneratedGameBundle } from "@/lib/agent/types";
+import type { EditSpecV1 } from "@/lib/contracts/edit-spec";
+import type { GameManifestV1 } from "@/lib/contracts/game-artifact";
+import type { GameSpecV1 } from "@/lib/contracts/game-spec";
 
 export function generateTemplateBundle(input: AgentGameInput, feedback?: string): GeneratedGameBundle {
   const safeTitle = escapeHtml(input.title);
   const description = `${input.title} is a generated ${input.genre} game in ${input.style} style.`;
+  const gameSpec = input.gameSpec ?? fallbackGameSpec(input, description);
+  const editSpec = buildEditSpec();
   const imageAsset = input.assets?.find((asset) => asset.type === "image" && asset.bundlePath);
   const audioAsset = input.assets?.find((asset) => asset.type === "audio" && asset.bundlePath);
   const playerImagePath = imageAsset?.bundlePath ? `./${imageAsset.bundlePath}` : "";
-  const assetBindings = [
+  const manifestAssets = [
     imageAsset?.bundlePath
       ? {
           role: "player_sprite",
           path: imageAsset.bundlePath,
           sourceAssetId: imageAsset.id,
-          summary: imageAsset.analysis?.summary,
+          mimeType: imageAsset.mimeType ?? undefined,
         }
       : null,
     audioAsset?.bundlePath
@@ -20,10 +25,29 @@ export function generateTemplateBundle(input: AgentGameInput, feedback?: string)
           role: audioAsset.analysis?.possibleUsage?.includes("background_music") ? "background_music" : "sound_effect",
           path: audioAsset.bundlePath,
           sourceAssetId: audioAsset.id,
-          summary: audioAsset.analysis?.summary,
+          mimeType: audioAsset.mimeType ?? undefined,
         }
       : null,
   ].filter(Boolean);
+  const manifest: GameManifestV1 = {
+    schemaVersion: "gameforge.manifest.v1",
+    title: input.title,
+    description,
+    entry: "index.html",
+    files: {
+      html: "index.html",
+      script: "main.js",
+      style: "style.css",
+    },
+    assets: manifestAssets as GameManifestV1["assets"],
+    controls: gameSpec.controls,
+    tags: ["generated", input.genre, input.style],
+    runtimeProtocol: {
+      requiredEvents: gameSpec.runtimeRequirements.requiredEvents,
+    },
+    gameSpecPath: "gameSpec.json",
+    editSpecPath: "editSpec.json",
+  };
 
   return {
     description,
@@ -100,20 +124,71 @@ reset();`,
       },
       {
         path: "manifest.json",
-        content: JSON.stringify(
-          {
-            title: input.title,
-            genre: input.genre,
-            style: input.style,
-            entry: "index.html",
-            description,
-            assets: assetBindings,
-          },
-          null,
-          2,
-        ),
+        content: JSON.stringify(manifest, null, 2),
+      },
+      {
+        path: "gameSpec.json",
+        content: JSON.stringify(gameSpec, null, 2),
+      },
+      {
+        path: "editSpec.json",
+        content: JSON.stringify(editSpec, null, 2),
       },
     ],
+  };
+}
+
+function fallbackGameSpec(input: AgentGameInput, description: string): GameSpecV1 {
+  return {
+    schemaVersion: "gameforge.gamespec.v1",
+    title: input.title,
+    description,
+    genre: input.genre,
+    style: input.style,
+    coreLoop: "Move the player, collect score items, avoid hazards, and restart after game over.",
+    controls: ["Arrow keys to move", "Restart button"],
+    entities: [
+      { id: "player", type: "player", behavior: "Controlled by arrow keys.", assetRole: "player_sprite" },
+      { id: "hazard", type: "enemy", behavior: "Falls or moves through the arena and causes game over on collision." },
+      { id: "orb", type: "collectible", behavior: "Can be collected to increase score." },
+    ],
+    rules: {
+      scoring: "Collect orbs for points and survive over time.",
+      winCondition: "Reach the target score or keep improving the score.",
+      loseCondition: "Colliding with a hazard ends the run.",
+      difficultyCurve: "Hazards spawn faster and move faster as time passes.",
+    },
+    assetBindings: input.assets?.filter((asset) => asset.bundlePath).map((asset) => ({
+      role: asset.type === "audio" ? "sound_effect" : "player_sprite",
+      sourceAssetId: asset.id,
+      expectedPath: asset.bundlePath as string,
+      usage: asset.type === "audio" ? "sfx" : "sprite",
+    })) ?? [],
+    runtimeRequirements: {
+      requiredEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
+      mustRenderWithinMs: 2000,
+    },
+  };
+}
+
+function buildEditSpec(): EditSpecV1 {
+  return {
+    schemaVersion: "gameforge.editspec.v1",
+    editableFields: [
+      { key: "playerSpeed", label: "Player speed", type: "number", defaultValue: 260, min: 80, max: 520, description: "Controls how fast the player moves.", affects: "mechanic" },
+      { key: "enemySpeed", label: "Enemy speed", type: "number", defaultValue: 150, min: 60, max: 420, description: "Controls hazard movement speed.", affects: "difficulty" },
+      { key: "spawnRate", label: "Spawn rate", type: "number", defaultValue: 0.55, min: 0.2, max: 2, description: "Seconds between hazard spawns.", affects: "difficulty" },
+      { key: "targetScore", label: "Target score", type: "number", defaultValue: 100, min: 10, max: 1000, description: "Score goal for the run.", affects: "mechanic" },
+      { key: "timeLimit", label: "Time limit", type: "number", defaultValue: 60, min: 15, max: 300, description: "Optional run duration in seconds.", affects: "difficulty" },
+      { key: "backgroundColor", label: "Background color", type: "color", defaultValue: "#020617", description: "Main canvas background color.", affects: "visual" },
+      { key: "difficulty", label: "Difficulty", type: "select", defaultValue: "normal", options: ["easy", "normal", "hard"], description: "Overall difficulty preset.", affects: "difficulty" },
+      { key: "playerName", label: "Player name", type: "text", defaultValue: "Player", description: "Player display name.", affects: "metadata" },
+      { key: "enemyName", label: "Enemy name", type: "text", defaultValue: "Hazard", description: "Enemy display name.", affects: "metadata" },
+    ],
+    safeEditRules: {
+      regenerateRequired: true,
+      affectedFiles: ["main.js", "style.css", "manifest.json", "gameSpec.json", "editSpec.json"],
+    },
   };
 }
 

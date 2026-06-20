@@ -54,6 +54,10 @@ export type GenerationResult = {
   bundleKey?: string;
   manifestUrl?: string;
   manifestKey?: string;
+  gameSpecUrl?: string;
+  gameSpecKey?: string;
+  editSpecUrl?: string;
+  editSpecKey?: string;
   storageProvider?: string;
   manifest?: GameManifest;
   plannedSpec?: PlannedGameSpec;

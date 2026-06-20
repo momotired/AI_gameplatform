@@ -20,6 +20,8 @@ async function main() {
     success: result.success,
     bundleUrl: result.bundleUrl,
     manifestUrl: result.manifestUrl,
+    gameSpecUrl: result.gameSpecUrl,
+    editSpecUrl: result.editSpecUrl,
     errorMessage: result.errorMessage,
     logs: logger.logs,
   }, null, 2));

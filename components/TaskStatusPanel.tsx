@@ -19,6 +19,10 @@ type Task = {
   bundleKey?: string | null;
   manifestUrl: string | null;
   manifestKey?: string | null;
+  gameSpecUrl?: string | null;
+  gameSpecKey?: string | null;
+  editSpecUrl?: string | null;
+  editSpecKey?: string | null;
   storageProvider?: string | null;
   versionId: string | null;
   taskType?: string;
@@ -246,8 +250,12 @@ export function TaskStatusPanel({ initialTask }: TaskStatusPanelProps) {
           <InfoRow label="Storage provider" value={task.storageProvider ?? task.game?.storageProvider ?? task.version?.storageProvider ?? "Pending"} />
           <InfoRow label="Bundle key" value={task.bundleKey ?? "Pending"} />
           <InfoRow label="Manifest key" value={task.manifestKey ?? "Pending"} />
+          <InfoRow label="GameSpec key" value={task.gameSpecKey ?? "Pending"} />
+          <InfoRow label="EditSpec key" value={task.editSpecKey ?? "Pending"} />
           <InfoRow label="Bundle URL" value={task.bundleUrl ?? "Pending"} href={task.bundleUrl} />
           <InfoRow label="Manifest URL" value={task.manifestUrl ?? "Pending"} href={task.manifestUrl} />
+          <InfoRow label="GameSpec URL" value={task.gameSpecUrl ?? "Pending"} href={task.gameSpecUrl} />
+          <InfoRow label="EditSpec URL" value={task.editSpecUrl ?? "Pending"} href={task.editSpecUrl} />
         </div>
 
         <div className="mt-4 grid gap-3 text-sm lg:grid-cols-3">

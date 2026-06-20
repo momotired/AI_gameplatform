@@ -49,7 +49,7 @@ export async function startGeneration(taskId: string) {
       allowTemplateFallback: process.env.ALLOW_TEMPLATE_FALLBACK === "true" || !process.env.OPENAI_API_KEY,
     });
 
-    if (!result.success || !result.bundleUrl || !result.manifestUrl || !result.bundleKey || !result.manifestKey) {
+    if (!result.success || !result.bundleUrl || !result.manifestUrl || !result.gameSpecUrl || !result.editSpecUrl || !result.bundleKey || !result.manifestKey || !result.gameSpecKey || !result.editSpecKey) {
       await markTaskFailed(task.id, logger, result.errorMessage ?? "Generation failed.");
       return;
     }
@@ -65,6 +65,10 @@ export async function startGeneration(taskId: string) {
       bundleKey: result.bundleKey,
       manifestUrl: result.manifestUrl,
       manifestKey: result.manifestKey,
+      gameSpecUrl: result.gameSpecUrl,
+      gameSpecKey: result.gameSpecKey,
+      editSpecUrl: result.editSpecUrl,
+      editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider,
       errorMessage: null,
       finishedAt: new Date(),
@@ -171,8 +175,12 @@ async function persistCreatedGame(
       tags: JSON.stringify(["generated", payload.genre, payload.style]),
       bundleUrl: result.bundleUrl,
       manifestUrl: result.manifestUrl,
+      gameSpecUrl: result.gameSpecUrl,
+      editSpecUrl: result.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
+      gameSpecKey: result.gameSpecKey,
+      editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider ?? storageService.getProvider(),
     },
   });
@@ -185,8 +193,12 @@ async function persistCreatedGame(
       prompt: game.prompt,
       bundleUrl: result.bundleUrl,
       manifestUrl: result.manifestUrl,
+      gameSpecUrl: result.gameSpecUrl,
+      editSpecUrl: result.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
+      gameSpecKey: result.gameSpecKey,
+      editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider ?? storageService.getProvider(),
       sourceType: "generated",
       notes: "Initial LangGraph-generated version.",
@@ -224,8 +236,12 @@ async function persistEditedVersion(
       prompt: payload.prompt,
       bundleUrl: result.bundleUrl,
       manifestUrl: result.manifestUrl,
+      gameSpecUrl: result.gameSpecUrl,
+      editSpecUrl: result.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
+      gameSpecKey: result.gameSpecKey,
+      editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider ?? storageService.getProvider(),
       sourceType: "generated",
       notes: "LangGraph edit version.",
@@ -237,8 +253,12 @@ async function persistEditedVersion(
     data: {
       bundleUrl: result.bundleUrl,
       manifestUrl: result.manifestUrl,
+      gameSpecUrl: result.gameSpecUrl,
+      editSpecUrl: result.editSpecUrl,
       bundleKey: result.bundleKey,
       manifestKey: result.manifestKey,
+      gameSpecKey: result.gameSpecKey,
+      editSpecKey: result.editSpecKey,
       storageProvider: result.storageProvider ?? storageService.getProvider(),
       currentVersionId: version.id,
       description: result.description || undefined,
@@ -332,7 +352,7 @@ async function readStoredBundleFiles(bundleKey?: string | null, bundleUrl?: stri
   }
 
   const bundleDir = path.posix.dirname(entryKey);
-  const fileNames = ["index.html", "main.js", "style.css", "manifest.json"];
+  const fileNames = ["index.html", "main.js", "style.css", "manifest.json", "gameSpec.json", "editSpec.json"];
   const files: GeneratedGameFile[] = [];
 
   for (const fileName of fileNames) {
@@ -369,6 +389,10 @@ class PrismaTaskLogger implements TaskLogger {
     assignIfDefined(updateData, "bundleKey", update.bundleKey);
     assignIfDefined(updateData, "manifestUrl", update.manifestUrl);
     assignIfDefined(updateData, "manifestKey", update.manifestKey);
+    assignIfDefined(updateData, "gameSpecUrl", update.gameSpecUrl);
+    assignIfDefined(updateData, "gameSpecKey", update.gameSpecKey);
+    assignIfDefined(updateData, "editSpecUrl", update.editSpecUrl);
+    assignIfDefined(updateData, "editSpecKey", update.editSpecKey);
     if (update.storageProvider !== undefined && update.storageProvider !== null) {
       updateData.storageProvider = update.storageProvider;
     }

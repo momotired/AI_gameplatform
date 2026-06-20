@@ -65,6 +65,22 @@ const AgentState = Annotation.Root({
     value: (_left, right) => right,
     default: () => "",
   }),
+  gameSpecUrl: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  gameSpecKey: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  editSpecUrl: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
+  editSpecKey: Annotation<string>({
+    value: (_left, right) => right,
+    default: () => "",
+  }),
   storageProvider: Annotation<string>({
     value: (_left, right) => right,
     default: () => "",
@@ -127,6 +143,10 @@ export async function runGeneration(
       bundleKey: finalState.bundleKey || undefined,
       manifestUrl: finalState.manifestUrl || undefined,
       manifestKey: finalState.manifestKey || undefined,
+      gameSpecUrl: finalState.gameSpecUrl || undefined,
+      gameSpecKey: finalState.gameSpecKey || undefined,
+      editSpecUrl: finalState.editSpecUrl || undefined,
+      editSpecKey: finalState.editSpecKey || undefined,
       storageProvider: finalState.storageProvider || undefined,
       manifest: parseGameManifest(finalState.files),
       plannedSpec: finalState.plannedSpec ?? undefined,
@@ -281,7 +301,7 @@ async function designGameSpecNode(state: AgentGraphState) {
   const plannedSpec = await planGameSpec(state.context, input);
   await state.context.logger.event("designGameSpecNode", "GameSpec planned.", "info", {
     title: plannedSpec.title,
-    objective: plannedSpec.objective,
+    description: plannedSpec.description,
     coreLoop: plannedSpec.coreLoop,
     controls: plannedSpec.controls,
     entities: plannedSpec.entities,
@@ -530,6 +550,10 @@ async function packageArtifactNode(state: AgentGraphState) {
   let manifestUrl = "";
   let bundleKey = "";
   let manifestKey = "";
+  let gameSpecUrl = "";
+  let gameSpecKey = "";
+  let editSpecUrl = "";
+  let editSpecKey = "";
   const storageProvider = state.context.storage.getProvider();
 
   for (const file of state.files) {
@@ -546,6 +570,14 @@ async function packageArtifactNode(state: AgentGraphState) {
       manifestUrl = stored.url;
       manifestKey = stored.key;
     }
+    if (normalizedPath === "gameSpec.json") {
+      gameSpecUrl = stored.url;
+      gameSpecKey = stored.key;
+    }
+    if (normalizedPath === "editSpec.json") {
+      editSpecUrl = stored.url;
+      editSpecKey = stored.key;
+    }
   }
 
   const assetCopyLogs = await copyBoundAssetsToBundle(state.context, state.files, input.assets ?? [], baseKey);
@@ -556,8 +588,8 @@ async function packageArtifactNode(state: AgentGraphState) {
     await state.context.logger.event("packageArtifactNode", "Copied bound uploaded assets into game bundle.");
   }
 
-  if (!bundleUrl || !manifestUrl || !bundleKey || !manifestKey) {
-    throw new Error("Bundle or manifest URL was not created.");
+  if (!bundleUrl || !manifestUrl || !gameSpecUrl || !editSpecUrl || !bundleKey || !manifestKey || !gameSpecKey || !editSpecKey) {
+    throw new Error("GameArtifact URLs were not created.");
   }
 
   await state.context.logger.progress({
@@ -568,6 +600,10 @@ async function packageArtifactNode(state: AgentGraphState) {
     bundleKey,
     manifestUrl,
     manifestKey,
+    gameSpecUrl,
+    gameSpecKey,
+    editSpecUrl,
+    editSpecKey,
     storageProvider,
   }, "Generation artifact packaged. Platform will persist game records.");
 
@@ -576,10 +612,16 @@ async function packageArtifactNode(state: AgentGraphState) {
     bundleKey,
     manifestUrl,
     manifestKey,
+    gameSpecUrl,
+    gameSpecKey,
+    editSpecUrl,
+    editSpecKey,
     storageProvider,
     artifacts: [
       { name: "bundle", kind: "bundle" as const, url: bundleUrl, key: bundleKey },
       { name: "manifest", kind: "manifest" as const, url: manifestUrl, key: manifestKey },
+      { name: "gameSpec", kind: "other" as const, url: gameSpecUrl, key: gameSpecKey },
+      { name: "editSpec", kind: "other" as const, url: editSpecUrl, key: editSpecKey },
     ],
   };
 }
@@ -725,47 +767,47 @@ function buildFallbackGameSpec(input: AgentGameInput): PlannedGameSpec {
     assetBindings.push({
       role: "player_sprite",
       sourceAssetId: imageAsset.id,
-      bundlePath: imageAsset.bundlePath,
-      reason: imageAsset.analysis?.summary ?? "Image asset can represent the player.",
+      expectedPath: imageAsset.bundlePath ?? "assets/player.png",
+      usage: "sprite",
     });
   }
   if (audioAsset) {
     assetBindings.push({
       role: audioAsset.analysis?.possibleUsage?.includes("background_music") ? "background_music" : "sound_effect",
       sourceAssetId: audioAsset.id,
-      bundlePath: audioAsset.bundlePath,
-      reason: audioAsset.analysis?.summary ?? "Audio asset can be used for game feedback.",
+      expectedPath: audioAsset.bundlePath ?? "assets/audio.mp3",
+      usage: audioAsset.analysis?.possibleUsage?.includes("background_music") ? "bgm" : "sfx",
     });
   }
 
   return {
+    schemaVersion: "gameforge.gamespec.v1",
     title: input.title,
-    summary: `${input.title} is a ${input.genre} mini-game based on the user's prompt.`,
+    description: `${input.title} is a ${input.genre} mini-game based on the user's prompt.`,
     genre: input.genre,
     style: input.style,
-    objective: input.genre === "collect"
+    coreLoop: input.genre === "collect"
       ? "Collect targets while avoiding hazards before time runs out."
       : input.genre === "shooter"
         ? "Move, shoot enemies, and survive as long as possible."
         : "Survive by dodging hazards and collecting score items.",
-    coreLoop: ["Read input", "Move player", "Spawn hazards or targets", "Update score", "Render frame", "Handle game over and restart"],
     controls: input.genre === "shooter" ? ["Arrow keys to move", "Space to shoot", "Restart button"] : ["Arrow keys to move", "Restart button"],
     entities: [
-      { name: "Player", role: "player", behavior: "Controlled by keyboard input inside the canvas." },
-      { name: "Hazard", role: "enemy", behavior: "Moves through the playfield and ends the game on collision." },
-      { name: "Score Item", role: "collectible", behavior: "Can be collected for points when relevant to the genre." },
+      { id: "player", type: "player", behavior: "Controlled by keyboard input inside the canvas." },
+      { id: "hazard", type: "enemy", behavior: "Moves through the playfield and ends the game on collision." },
+      { id: "score_item", type: "collectible", behavior: "Can be collected for points when relevant to the genre." },
     ],
-    scoring: "Award points for survival time, collectibles, or defeated enemies.",
-    winLoseRules: ["Game over on collision with an enemy or hazard.", "Restart resets score, entities, timers, and runtime state."],
-    visualDirection: `Use a readable ${input.style} style with strong contrast and nonblank first render.`,
-    audioDirection: audioAsset ? "Use uploaded audio as optional background music or sound effect if referenced in manifest." : undefined,
+    rules: {
+      scoring: "Award points for survival time, collectibles, or defeated enemies.",
+      winCondition: "Reach the target score or improve the high score.",
+      loseCondition: "Game over on collision with an enemy or hazard.",
+      difficultyCurve: "Increase speed and spawn pressure over time.",
+    },
     assetBindings,
-    runtimeEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
-    constraints: [
-      "Only generate index.html, main.js, style.css, manifest.json, and assets/* references.",
-      "Do not use network APIs, browser storage, cookies, eval, external scripts, or iframes.",
-      "The first rendered frame must contain visible nonblank canvas or page content.",
-    ],
+    runtimeRequirements: {
+      requiredEvents: ["GAME_BOOT", "GAME_READY", "GAME_LOOP_STARTED", "GAME_FIRST_RENDER"],
+      mustRenderWithinMs: 2000,
+    },
   };
 }
 
