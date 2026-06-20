@@ -1,1 +1,1 @@
-export { runGenerationTask } from "@/lib/agent/runner";
+export { runGeneration } from "@/lib/agent/runner";

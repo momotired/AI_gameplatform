@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { runGenerationTask } from "@/lib/agent";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { startGeneration } from "@/lib/platform/generation";
 import { storageService } from "@/lib/storage";
 import { createTaskLog } from "@/lib/task-logs";
 import { classifyAssetType, safeStorageName } from "@/lib/utils";
@@ -107,7 +107,7 @@ export async function POST(request: Request) {
     });
   }
 
-  void runGenerationTask(task.id);
+  void startGeneration(task.id);
 
   return NextResponse.json({ task });
 }

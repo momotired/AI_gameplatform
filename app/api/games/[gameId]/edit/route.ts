@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { runGenerationTask } from "@/lib/agent";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { startGeneration } from "@/lib/platform/generation";
 import { getStringField } from "@/lib/validations";
 
 type RouteContext = {
@@ -73,7 +73,7 @@ export async function POST(request: Request, context: RouteContext) {
     select: { id: true },
   });
 
-  void runGenerationTask(task.id);
+  void startGeneration(task.id);
 
   return NextResponse.json({ task });
 }
