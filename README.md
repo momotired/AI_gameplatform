@@ -4,37 +4,6 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 
 当前版本完成平台前后端基础框架、静态游戏包托管、sandbox iframe 运行，以及受控 Agent 静态游戏生成闭环。当前生成目标是 HTML / CSS / JavaScript / Canvas 静态小游戏。
 
-## 当前里程碑范围
-
-- 用户注册、登录、退出和登录状态保持
-- GitHub OAuth 登录；Google 登录入口已预留但暂未接入真实 OAuth
-- 平台主要页面支持中英文切换，语言通过 cookie 保存
-- 首页展示已发布游戏，支持轻量搜索和标签 / genre / style 筛选
-- 创作者可以上传和更换自己的游戏封面
-- 游戏详情页和 Play 运行页
-- Play 页面通过固定右侧运行框架加载静态小游戏，左侧信息栏可独立滚动
-- Preview 页面通过 iframe 预览 draft / published 游戏
-- Create 页面支持文字创意和素材上传
-- GenerationTask 展示进度、日志、检查结果、产物地址和数据库记录
-- My Games 页面
-- 游戏发布 / 取消发布 / 删除自己创建的游戏
-- 已发布游戏的 `playCount` 统计
-- `/public/generated-games/` 下的 demo 游戏包
-- Prisma 数据模型和 SQLite 数据库
-- Demo seed 数据，首页默认至少有 3 个 published 游戏，其中包含 generated 示例
-- 基础 Tailwind UI 组件
-
-## 暂未实现
-
-- 复杂多 Agent 协作
-- Google OAuth 真实授权流程
-- 完整站点所有细粒度文案国际化；当前覆盖主要导航、首页、登录、注册、创建和 My Games 标题
-- 生产级视觉/音频/视频模型理解上传素材；当前有 VLM 可选接口和 metadata fallback
-- WebSocket
-- 评论、完整点赞/收藏交互、排行榜、支付
-- 复杂游戏编辑器
-- postMessage 分数上报
-
 ## 技术栈
 
 - Next.js App Router
@@ -45,6 +14,14 @@ GameForge AI 是一个 AI Native 互动游戏平台 Web MVP，产品形态参考
 - bcryptjs
 - 数据库 Session + httpOnly cookie
 - 原生 HTML / CSS / JavaScript / Canvas 静态游戏
+
+## 文档索引
+
+- [系统设计文档](docs/system-design.md)：总体架构、核心页面/API、Agent 工作流、远端产物协议和安全方案。
+- [技术栈](docs/tech-stack.md)：前端、后端、数据库、对象存储、Agent 框架、模型服务和部署方式。
+- [数据模型](docs/data-model.md)：用户、游戏、版本、素材、生成任务、Agent 日志、发布状态、远端产物协议和安全隔离。
+- [Agent 编排、失败恢复与可观测性](docs/agent-orchestration.md)：LangGraph 编排选择、失败恢复策略、任务日志、runtime 证据和当前限制。
+- [工程进度](docs/engineering-progress.md)：当前必要交付、Admin 预留情况和未来一周开发计划。
 
 ## 本地启动
 
@@ -105,8 +82,8 @@ STORAGE_LOCAL_ROOT="public/storage"
 - `SESSION_SECRET`：兼容预留项；当前登录态使用数据库 Session + 随机 token hash，不依赖签名 userId cookie。
 - `APP_URL`：应用公开地址，用于 OAuth 和占位登录回跳。
 - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_CALLBACK_URL`：GitHub OAuth 配置。
-- `OPENAI_BASE_URL`：预留给后续 AI 调用，使用 OpenAI 兼容格式。
-- `OPENAI_API_KEY`：预留给后续 AI 调用，填写 OpenAI 或兼容服务的 API Key。
+- `OPENAI_BASE_URL`：OpenAI-compatible Chat Completions endpoint。
+- `OPENAI_API_KEY`：OpenAI 或兼容服务的 API Key。
 - `OPENAI_MODEL`：OpenAI-compatible chat completions 模型名。
 - `OPENAI_VISION_MODEL`：可选视觉模型名，用于图片和视频关键帧语义分析；为空时使用本地 metadata fallback。
 - `OPENAI_TIMEOUT_MS`：模型请求超时时间，默认 180 秒。
@@ -116,10 +93,25 @@ STORAGE_LOCAL_ROOT="public/storage"
 - `STORAGE_BUCKET`：对象存储 bucket。
 - `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY`：对象存储访问凭据。
 - `STORAGE_FORCE_PATH_STYLE`：MinIO 通常使用 `true`。
-- `STORAGE_PUBLIC_BASE_URL`：对象公开访问 URL 前缀，本地 Docker Compose MinIO 默认 `http://localhost:19000/gameforge`，线上可替换为 CDN 域名。
+- `STORAGE_PUBLIC_BASE_URL`：对象公开访问 URL 前缀，本地 Docker Compose MinIO 默认 `http://localhost:19000/gameforge`。运行页优先使用 `/api/storage/{key}` 代理，公开 CDN 域名是可选优化。
 - `STORAGE_LOCAL_ROOT`：仅 `STORAGE_PROVIDER=local` 时使用，测试兜底目录。
 
 如果未配置 `OPENAI_API_KEY`，本地会使用受控模板生成器兜底，方便离线开发和验收。配置了 API key 时，默认不再静默兜底，避免模型失败时所有提示词都生成同一个默认游戏；如需离线演示可显式设置 `ALLOW_TEMPLATE_FALLBACK="true"`。
+
+常用检查命令：
+
+```bash
+npm run lint
+npx tsc --noEmit
+npm run build
+npm run agent:test
+npm run platform:smoke
+npm run repair:artifact-urls
+```
+
+- `agent:test`：运行 Agent 失败注入和修复链路测试。
+- `platform:smoke`：创建一条生成任务并验证平台生成闭环。
+- `repair:artifact-urls`：检查历史记录中的外部对象 URL，默认 dry-run，确认后传入 `-- --write` 才会写库。
 
 ## 数据库初始化
 
@@ -193,11 +185,11 @@ Seed 游戏：
 - `/games/[gameId]`：游戏详情页，展示封面、元信息、标签、玩法说明、manifest 摘要和 Play 入口；作者或 ADMIN 可上传封面。
 - `/register`：注册新用户，注册成功后自动登录。
 - `/login`：邮箱密码登录、GitHub OAuth 登录、Google 登录占位提示。
-- `/create`：受保护页面，未登录会跳转 `/login`，提交后创建生成任务。
+- `/create`：受保护页面，未登录会跳转 `/login`，提交标题、自由 prompt 和可选素材后创建生成任务。
 - `/tasks/[taskId]`：受保护页面，展示生成状态、进度、日志、失败原因、Retry 和成功后的 Preview 入口。
 - `/my-games`：受保护页面，展示当前用户创建的游戏，支持封面上传、发布、取消发布和删除自己的游戏。
 - `/preview/[gameId]`：受保护页面，只有作者可以访问，使用 sandbox iframe 加载游戏 bundle。
-- `/play/[gameId]`：游戏运行页，published 游戏公开访问，使用数据库中的 `bundleUrl` 通过 sandbox iframe 加载游戏，并展示 Runtime Source 面板。
+- `/play/[gameId]`：游戏运行页，published 游戏公开访问，优先通过数据库中的 `bundleKey` 生成 `/api/storage/{key}` 代理 URL 加载游戏，并展示 Runtime Source 面板。
 
 ## API 说明
 
@@ -252,8 +244,8 @@ Seed 游戏：
 | Home 搜索筛选 | `/` 和 `GET /api/games` 支持 q、tag、genre、style 过滤 published 游戏 |
 | 游戏详情页 | `/games/[gameId]` 展示元信息、玩法说明、manifest 摘要和 Play |
 | 封面上传 | 作者或 ADMIN 可上传 16:9 封面，前端裁剪，后端校验、压缩并保存到 StorageService |
-| Play 动态加载证据 | Runtime Source 面板展示 DB 中的 `bundleUrl`、`manifestUrl`、`sourceType`、版本和 storage provider；右侧游戏框架固定，左侧信息独立滚动 |
-| Create 多模态输入 | 表单支持文字创意和 image/video/audio/zip/other files 上传，图片/音频/视频会生成 AssetAnalysis |
+| Play 动态加载证据 | Runtime Source 面板展示 DB 中的 `bundleKey`、`bundleUrl`、`manifestKey`、`manifestUrl`、`sourceType`、版本和 storage provider；iframe 优先加载 `/api/storage/{key}` |
+| Create 多模态输入 | 表单支持自由文字创意和 image/video/audio/zip/other files 上传，genre / style 由模型在 GameSpec 中推断，图片/音频/视频会生成 AssetAnalysis |
 | Task 报告页 | 展示 status、progress、currentStep、logs、error、gameId、versionId、bundleUrl、manifestUrl、sourceType、assets、检查结果和 attempts |
 | 生成结果闭环 | 成功后可 Preview、Publish、View Manifest，发布后 Home 可见，Play iframe 运行 |
 
@@ -281,7 +273,7 @@ GET /api/games?q=space&tag=arcade&genre=dodge&style=pixel
 
 Create 表单使用 `multipart/form-data` 提交：
 
-- `title`、`prompt`、`genre`、`style`
+- `title`、`prompt`
 - `assets[]`：支持 image、video、audio、zip 和其他文件
 
 上传文件会写入 `StorageService`，对象 key 形如：
@@ -313,25 +305,25 @@ lib/storage/local-storage.ts
 lib/storage/index.ts
 ```
 
-当前默认使用 S3-compatible adapter，可直接连接本地 MinIO。`LocalObjectStorageService` 仅作为测试兜底；业务层只使用对象 key，不直接拼接或读取 `public/storage`。线上接 OSS / S3 / R2 时替换 endpoint、bucket、凭据和 CDN URL 即可。
+当前默认使用 S3-compatible adapter，可直接连接本地 MinIO。`LocalObjectStorageService` 仅作为测试兜底；业务层只使用对象 key，不直接拼接或读取 `public/storage`。线上接 OSS / S3 / R2 时保持 key 结构不变并替换 endpoint、bucket 和凭据即可；如提供 CDN URL，可作为对象公开访问优化。
 
 ## 动态加载机制
 
 - `Game.bundleKey` / `GameVersion.bundleKey` 是对象存储中的游戏入口 key。
 - `Game.manifestKey` / `GameVersion.manifestKey` 是对象存储中的 manifest key。
-- `Game.bundleUrl` 是 iframe 公开运行入口。
-- `Game.manifestUrl` 是 manifest 公开访问入口。
+- `Game.bundleUrl` 是兼容历史记录和调试展示的运行入口；有 `bundleKey` 时会转换为 `/api/storage/{key}`。
+- `Game.manifestUrl` 是兼容历史记录和调试展示的 manifest 入口；有 `manifestKey` 时会转换为 `/api/storage/{key}`。
 - `storageProvider` 记录对象来源，本地默认为 `minio`。
 - `Game.sourceType` 区分 `seed`、`generated`、`remix`。
 - `Game.currentVersionId` 指向当前版本。
-- Play 页面只读取数据库中的这些字段，不硬编码 React 游戏组件。
+- Play / Preview 页面只读取数据库中的这些字段，不硬编码 React 游戏组件。浏览器侧使用 `artifactDisplayUrl()` 的 key-first 规则，避免把 `localhost:19000` 这类服务端对象存储地址直接暴露给远端用户。
 
 证明方式：
 
 1. 打开 `/tasks/[taskId]` 查看 `bundleKey`、`manifestKey`、`bundleUrl`、`manifestUrl`、`gameId`、`versionId` 和检查结果。
 2. 点击 Preview 确认 draft 可在 sandbox iframe 运行。
 3. 点击 Publish 后回到首页，卡片显示 `Created from prompt` 或 `Generated by AI`。
-4. 打开 `/play/[gameId]`，Runtime Source 面板会显示实际加载的 DB URL。
+4. 打开 `/play/[gameId]`，Runtime Source 面板会显示 DB URL、对象 key 和实际 iframe URL。
 
 ## LangGraph Agent 生成流程
 
@@ -341,13 +333,16 @@ lib/storage/index.ts
 Create 输入创意
 → 创建 GenerationTask
 → analyzeAssets 生成 AssetAnalysis
-→ LangGraph plan
-→ generateFiles / loadExistingVersion
+→ LangGraph brainstorm
+→ designGameSpec 推断 genre / style、玩法和运行协议
+→ generateCode / loadExistingVersion
 → 写入临时目录
 → safetyCheck
 → browser runtime probe / sandboxTest
 → 失败则最多自动修复 2 次
+→ artifact-normalizer 补齐 manifest / gameSpec / editSpec
 → 通过后复制被 manifest 绑定的素材到 bundle/assets 并写入 StorageService
+→ verifyPublishedArtifact 从 StorageService 读回打包产物并再次运行静态检查和浏览器探针
 → 创建 draft Game 或新 GameVersion
 → Preview
 → Publish
@@ -362,7 +357,7 @@ OPENAI_API_KEY
 OPENAI_MODEL
 ```
 
-业务逻辑不绑定具体模型厂商。没有配置 API key 时，会使用内置 `TemplateGameGenerator` 风格的受控模板兜底。配置了 API key 时，模型超时或调用失败会让任务失败并写入日志；只有显式设置 `ALLOW_TEMPLATE_FALLBACK="true"` 才会在失败后兜底。
+业务逻辑不绑定具体模型厂商。生成链路优先让模型根据标题、prompt 和素材分析自由设计 GameSpec，不依赖 Genre / Style 模板选择。没有配置 API key 时，会使用内置受控模板兜底。配置了 API key 时，模型超时或调用失败会让任务失败并写入日志；只有显式设置 `ALLOW_TEMPLATE_FALLBACK="true"` 才会在失败后按关键字匹配模板兜底。
 
 Agent 只允许生成静态 bundle 文件：
 
@@ -371,12 +366,14 @@ index.html
 main.js
 style.css
 manifest.json
+gameSpec.json
+editSpec.json
 assets/*
 ```
 
 Agent 不会修改平台页面、后端 API、数据库 schema、配置文件、`.env`、`package.json` 或项目根目录业务代码。
 
-Agent 输入中的素材结构包含 `assetId`、`url`、`filename`、`type`、`bundlePath` 和 `analysis`。模型只能引用服务端提供的 `./assets/...` 相对路径，不能在游戏运行时 fetch 上传素材 URL。
+`manifest.json` 描述入口、文件、素材绑定和 runtime events；`gameSpec.json` 保存模型设计出的玩法、genre、style、规则和实体；`editSpec.json` 描述后续安全修改字段。Agent 输入中的素材结构包含 `assetId`、`url`、`filename`、`type`、`bundlePath` 和 `analysis`。模型只能引用服务端提供的 `./assets/...` 相对路径，不能在游戏运行时 fetch 上传素材 URL。
 
 如果 Agent 使用素材，`manifest.json` 必须记录绑定关系：
 
@@ -418,7 +415,9 @@ Preview 页面会监听 iframe `postMessage` 并显示这些 runtime events，�
 - `gameId`
 - `versionId`
 - `bundleUrl`
+- `bundleKey`
 - `manifestUrl`
+- `manifestKey`
 
 任务页优先使用 SSE：
 
@@ -448,6 +447,7 @@ GET /api/tasks/[taskId]/events
 
 - `index.html`、`main.js`、`style.css`、`manifest.json` 必须存在。
 - `manifest.json` 必须可解析，且 `entry` 为 `index.html`。
+- `gameSpec.json` 和 `editSpec.json` 会由 artifact normalizer 补齐并随 bundle 上传。
 - `index.html` 必须引用 `./style.css` 和 `./main.js`。
 - `main.js` 必须通过 `node --check`。
 - 文件路径必须位于允许列表内，防止 `../` 路径穿越。
@@ -497,7 +497,7 @@ Preview 页面提供 `Modify this game` 输入框。提交后：
 → apply edit instruction
 → safetyCheck / sandboxTest / fixFiles
 → 创建新的 GameVersion
-→ 更新 Game.currentVersionId / bundleUrl / manifestUrl
+→ 更新 Game.currentVersionId / bundleUrl / bundleKey / manifestUrl / manifestKey
 → Preview 新版本
 ```
 
@@ -512,6 +512,8 @@ games/generated/<taskId-slug>/index.html
 games/generated/<taskId-slug>/main.js
 games/generated/<taskId-slug>/style.css
 games/generated/<taskId-slug>/manifest.json
+games/generated/<taskId-slug>/gameSpec.json
+games/generated/<taskId-slug>/editSpec.json
 ```
 
 本地推荐用 Docker Compose 启动 MinIO 模拟线上 OSS。Compose 只负责资源依赖，不打包或运行 Next.js 应用：
@@ -533,7 +535,7 @@ password: minioadmin
 console: http://localhost:19001
 ```
 
-启动后，`STORAGE_PROVIDER=minio` 即可让游戏包和素材通过 S3-compatible API 上传。业务层不依赖本地路径；读取旧 bundle、manifest、aspect ratio 都通过 `StorageService.getObject()` 完成。线上迁移时保持 key 结构不变，替换为真实 OSS endpoint、凭据和 CDN URL。
+启动后，`STORAGE_PROVIDER=minio` 即可让游戏包和素材通过 S3-compatible API 上传。业务层不依赖本地路径；读取旧 bundle、manifest、aspect ratio 和发布后验证都通过 `StorageService.getObject()` 完成。线上迁移时保持 key 结构不变，替换为真实 OSS endpoint 和凭据；CDN URL 可选，iframe 默认可通过 Next.js `/api/storage/{key}` 代理访问。
 
 ## 当前限制
 
@@ -541,26 +543,11 @@ console: http://localhost:19001
 - 不引入 npm 包，不依赖外部 CDN。
 - 不生成图片或音频素材。
 - 不做真实 Docker / E2B 沙箱隔离。
-- 不做复杂多 Agent 协作。
+- 不做复杂多 Agent 并行协作或外部工具生态。
 - 不做排行榜、评论、点赞、收藏完整交互。
 
 后续可以把临时目录执行与检查迁移到 Docker / E2B 沙箱，以获得更强的运行隔离。
 
-## Milestone 2：静态游戏运行
-
-Milestone 2 增加了静态 Web 小游戏运行框架：
-
-- 游戏 bundle 放在 `public/generated-games/`。
-- 每个游戏目录包含 `index.html`、`main.js`、`style.css`、`manifest.json`。
-- `Game.bundleUrl` 指向游戏入口，例如 `/generated-games/space-dodge/index.html`。
-- `Game.manifestUrl` 指向 manifest，例如 `/generated-games/space-dodge/manifest.json`。
-- Play 和 Preview 页面都通过统一的 `GameFrame` 组件渲染游戏。
-
-当前内置三个可运行 demo：
-
-- Space Dodge：方向键移动，躲避陨石，碰撞后 Game Over，可 Restart。
-- Coin Collector：方向键移动，60 秒内收集金币，可 Restart。
-- Neon Shooter：左右移动，空格发射子弹，击中敌人得分，可 Restart。
 
 ## iframe 安全说明
 
@@ -587,7 +574,7 @@ Play 和 Preview 页面使用统一的 `GameFrame`：
 
 - OAuth：已接入 GitHub 登录，并复用 `OAuthAccount`、数据库 Session 和现有权限系统；Google 已有前端入口和占位 route，真实 provider 流程待后续接入。
 - StorageService：已新增对象存储抽象，默认使用 S3-compatible adapter 连接本地 MinIO；线上可切换为 S3、R2、OSS 等服务。
-- Generator：已新增 `lib/generator/` 抽象，当前 `TemplateGameGenerator` 只生成占位 bundle 和 manifest，后续可替换为 `AiAgentGameGenerator` 或 Multi-Agent 生成器。
+- Agent：当前生成主线位于 `lib/agent/` 和 `lib/platform/generation.ts`，由 LangGraph 节点完成 GameSpec 设计、代码生成、静态检查、浏览器探针、产物打包和发布后验证；模板生成只作为无 API key 或显式允许时的兜底。
 - GenerationTask：已预留任务状态、进度、日志、错误信息、失败重试次数、bundle/manifest URL、开始和结束时间字段。
 - GameVersion：已预留版本管理、重新生成、回滚和 Remix 能力，seed 数据会为每个 demo 游戏创建一条初始 version。
 - Asset：已实现 Create 上传入口、任务/游戏关联和 AssetAnalysis；当前可做图片基础视觉分析、音频/视频元信息分析和视频关键帧摘要，后续可接更强 VLM / 音频理解模型。
@@ -656,11 +643,3 @@ zh
 ```
 
 Navbar 的语言按钮可在中英文之间双向切换。当前已覆盖 Navbar、首页、登录、注册、Create、My Games 页面标题、首页筛选和游戏卡片主要操作文案；任务页、游戏详情页、Preview/Play 细节面板仍有部分英文文案，后续可以继续收敛到同一字典。
-
-## 后续里程碑规划
-
-- 更强的多模态素材理解和素材编辑器
-- Docker / E2B 沙箱运行检查
-- 游戏版本切换和资源管理 UI
-- postMessage 分数上报与排行榜
-- 更多社区发现功能
